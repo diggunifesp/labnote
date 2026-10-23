@@ -180,7 +180,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
           <li>Gasometrias são separadas como GasoArt ou GasoV quando a origem arterial/venosa está explícita no próprio laudo.</li>
           <li>Líquor e líquido pleural têm blocos próprios; culturas ficam sempre separadas, independentemente do material.</li>
           <li>Cálcio iônico/ionizado é resumido como <strong>CaIon</strong>.</li>
-          <li>No hemograma, <strong>VCM, HCM e RDW</strong> são sempre incluídos; neutrófilos, linfócitos, monócitos, eosinófilos e basófilos só aparecem quando fora da referência do próprio laudo.</li>
+          <li>No hemograma completo ou parcial, <strong>VCM, HCM e RDW</strong> são sempre incluídos; neutrófilos, linfócitos, monócitos, eosinófilos e basófilos só aparecem quando fora da referência do próprio laudo.</li>
           <li>Populações de desvio ou células imaturas/atípicas (como bastonetes, metamielócitos, mielócitos, promielócitos e blastos) são sempre mostradas quando efetivamente detectadas.</li>
           <li>No coagulograma, o Tempo de Protrombina é resumido apenas como <strong>INR</strong>; o TTPA é mostrado como <strong>TTPA tempo em segundos (relação P/N)</strong>.</li>
           <li>Na sorologia, teste treponêmico e VDRL sérico são padronizados como <strong>Sífilis-Treponêmico</strong> e <strong>Sífilis-VDRL</strong> e ficam juntos quando ambos estão presentes.</li>
@@ -208,7 +208,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
   ];
 
   const LEGACY_ANCHORS = [
-    'HORMÔNIO TIREOESTIMULANTE - TSH','HEMOGRAMA COMPLETO','HEMOGLOBINA GLICADA - HBA1C',
+    'HORMÔNIO TIREOESTIMULANTE - TSH','HEMOGRAMA COMPLETO','HEMOGRAMA PARCIAL','HEMOGLOBINA GLICADA - HBA1C',
     'GLICOSE DE JEJUM','UREIA','CREATININA','POTÁSSIO','CREATINOFOSFOQUINASE - CK',
     'ASPARTATO AMINO TRANSFERASE - TGO/AST','ALANINA AMINO TRANSFERASE - TGP/ALT','ALBUMINA',
     'FOSFATASE ALCALINA - FAL','CÁLCIO TOTAL','CÁLCIO IÔNICO','CÁLCIO IONIZADO','ÁCIDO ÚRICO','COLESTEROL TOTAL E FRAÇÕES',
@@ -707,7 +707,11 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
   }
 
   function extractHemogram(text) {
-    const sec = section(text, 'HEMOGRAMA COMPLETO');
+    // O painel parcial usa os mesmos campos, sem exigir diferencial leucocitário.
+    // assayBlocks aceita o título antes/depois de VALOR DE REFERÊNCIA e em linha separada.
+    const block = assayBlocks(text).find(b => /^HEMOGRAMA\s+(?:COMPLETO|PARCIAL)$/.test(fold(b.name).trim()));
+    const sourceName = block ? block.name.trim() : 'HEMOGRAMA COMPLETO';
+    const sec = block ? block.text : section(text, sourceName);
     if (!sec) return {};
     const out = {};
     const lines = cleanBlock(sec).split('\n').map(x => x.trim()).filter(Boolean);
@@ -722,17 +726,38 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       return pt(v, decimals);
     }
 
-    function coreLine(labelPattern) {
-      const rx = new RegExp(`(?:^|\\n)\\s*(-?[0-9]+(?:[.,][0-9]+)?)\\s+([0-9.]+(?:,[0-9]+)?)\\s*[–—-]\\s*([0-9.]+(?:,[0-9]+)?)\\s+[^\\n]*${labelPattern}`, 'i');
+    function coreLine(labelPattern, conventionalLabel = labelPattern) {
+      // PDF copiado: resultado + referência + unidade + nome (às vezes na linha seguinte).
+      const rx = new RegExp(`(?:^|\\n)\\s*(-?[0-9]+(?:[.,][0-9]+)?)\\s+([0-9.]+(?:,[0-9]+)?)\\s*[–—-]\\s*([0-9.]+(?:,[0-9]+)?)\\s+[^\\n]*?\\s*${labelPattern}`, 'i');
       const m = sec.match(rx);
-      if (!m) return null;
-      const value = num(m[1]), min = num(m[2]), max = num(m[3]);
-      return { raw:m[1], value, abnormal:value < Math.min(min,max) || value > Math.max(min,max), source:m[0].trim() };
+      if (m) {
+        const value = num(m[1]), min = num(m[2]), max = num(m[3]);
+        return { raw:m[1], value, abnormal:value < Math.min(min,max) || value > Math.max(min,max), source:m[0].trim() };
+      }
+
+      // Tabela na ordem visual: nome + unidade opcional + resultado + referência opcional.
+      const labelRx = new RegExp(`^\\s*${conventionalLabel}(?=\\s|$)`, 'i');
+      const line = lines.find(x => labelRx.test(x));
+      if (!line) return null;
+      const tail = line.replace(labelRx, '');
+      const result = tail.match(/^[^0-9\n]*?(-?[0-9]+(?:[.,][0-9]+)?)/);
+      if (!result) return null;
+      const value = num(result[1]);
+      const rest = tail.slice(result.index + result[0].length);
+      const range = rest.match(/([0-9.]+(?:,[0-9]+)?)\s*(?:[–—-]|a)\s*([0-9.]+(?:,[0-9]+)?)/i);
+      const min = range ? num(range[1]) : null, max = range ? num(range[2]) : null;
+      return { raw:result[1], value, abnormal:range ? value < Math.min(min,max) || value > Math.max(min,max) : false,
+        referenceUnavailable:!range, source:line };
     }
 
     function findLine(patterns) {
       const rxs = patterns.map(p => new RegExp(p, 'i'));
-      return lines.find(line => rxs.some(rx => rx.test(fold(line)))) || null;
+      const index = lines.findIndex(line => rxs.some(rx => rx.test(fold(line))));
+      if (index < 0) return null;
+      // Alguns PDFs separam a contagem da linha ERITROBLASTOS em 100 leucócitos.
+      // O 100 descreve o denominador da unidade, não o resultado do exame.
+      const previous = lines[index - 1] || '';
+      return /^-?[0-9]+(?:[.,][0-9]+)?$/.test(previous) ? `${previous} ${lines[index]}` : lines[index];
     }
 
     function differentialLine(labelPatterns, abbr, alwaysWhenDetected = false) {
@@ -749,7 +774,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
         if (!alwaysWhenDetected && !abnormal) return null;
         if (alwaysWhenDetected && !(pct > 0 || abs > 0)) return null;
         return makeResult(abbr, `${exactPt(hsp[4])} (${exactPt(hsp[1])}%)`, abnormal, {
-          sourceName:'HEMOGRAMA COMPLETO', sourceOverride:line, hemogramDifferential:true
+          sourceName, sourceOverride:line, hemogramDifferential:true
         });
       }
 
@@ -798,12 +823,12 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       else if (qualitativePresent) display='Presente';
       if (!display) return null;
       return makeResult(abbr, display, abnormal, {
-        sourceName:'HEMOGRAMA COMPLETO', sourceOverride:line, hemogramDifferential:true, referenceUnavailable:!hasRef
+        sourceName, sourceOverride:line, hemogramDifferential:true, referenceUnavailable:!hasRef
       });
     }
 
     const coreDefs = [
-      ['Hb','HEMOGLOBINA\\s+g/dL',1],
+      ['Hb','HEMOGLOBINA\\s+g/dL',1,'HEMOGLOBINA'],
       ['Ht','HEMAT[ÓO]CRITO',1],
       ['VCM','VCM(?:\\s*\\(VOLUME M[ÉE]DIO\\))?',1],
       ['HCM','HCM(?:\\s*\\(HEMOGLOBINA M[ÉE]DIA\\))?',1],
@@ -811,11 +836,11 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       ['Leuco','LEUC[ÓO]CITOS',0],
       ['Plaq','PLAQUETAS',0]
     ];
-    for (const [abbr,pattern,decimals] of coreDefs) {
-      const r=coreLine(pattern);
+    for (const [abbr,pattern,decimals,conventionalLabel] of coreDefs) {
+      const r=coreLine(pattern, conventionalLabel);
       if (!r) continue;
       const display = abbr === 'Plaq' ? `${pt(r.value,0)} mil` : pt(r.value,decimals);
-      out[abbr]=makeResult(abbr, display, r.abnormal, { sourceName:'HEMOGRAMA COMPLETO', sourceOverride:r.source });
+      out[abbr]=makeResult(abbr, display, r.abnormal, { sourceName, sourceOverride:r.source, referenceUnavailable:!!r.referenceUnavailable });
     }
 
     // Neutrophils, lymphocytes, monocytes, eosinophils and basophils are shown only when abnormal.
@@ -831,7 +856,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     // Immature/atypical populations are shown whenever actually detected (>0 or explicitly present).
     const shifts = [
       ['Bast',['BASTONET']], ['Meta',['METAMIELOCIT']], ['Mielo',['(?:^|[^A-Z]|L)MIELOCIT']], ['Promielo',['PROMIELOCIT']],
-      ['GranImat',['GRANULOCITOS IMATUROS','GRANULOCITOS IMAT']], ['Blastos',['BLASTOS']],
+      ['GranImat',['GRANULOCITOS IMATUROS','GRANULOCITOS IMAT']], ['Blastos',['(?:^|[^A-Z]|L)BLASTOS\\b']],
       ['Mieloblastos',['MIELOBLAST']], ['Monoblastos',['MONOBLAST']], ['Promono',['PROMONOCIT']],
       ['Prolinf',['PROLINFOCIT']], ['LinfAtip',['LINFOCITOS ATIPICOS','LINFOCITOS REATIVOS']],
       ['Plasm',['PLASMOCIT']], ['CélImat',['CELULAS IMATURAS']], ['CélAtip',['CELULAS ATIPICAS']],
@@ -2100,7 +2125,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     for (const block of blocks) {
       const bn = fold(block.name);
       let ok = false;
-      if (/HEMOGRAMA COMPLETO/.test(bn)) ok = ['Hb','Ht','VCM','HCM','RDW','Leuco','Plaq'].some(a => report.blood.some(r => r.abbr === a));
+      if (/HEMOGRAMA\s+(?:COMPLETO|PARCIAL)/.test(bn)) ok = ['Hb','Ht','VCM','HCM','RDW','Leuco','Plaq'].some(a => report.blood.some(r => r.abbr === a));
       else if (/COLESTEROL TOTAL E FRACOES/.test(bn)) ok = ['CT','HDL','LDL','Trig'].some(a => report.blood.some(r => r.abbr === a));
       else if (/PROTEINAS TOTAIS E FRACOES/.test(bn)) ok = ['Prot','Albumina','Globulina'].every(a => report.blood.some(r => r.abbr === a && fold(r.sourceName || '') === bn));
       else if (/BILIRRUBINAS TOTAIS E FRACOES/.test(bn)) ok = ['BT','BD','BI'].every(a => report.blood.some(r => r.abbr === a && fold(r.sourceName || '') === bn));
@@ -2114,7 +2139,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       if (ok) {
         accountedBlocks++;
         const cat = categoryForBlock(block);
-        const knownPanel = /HEMOGRAMA COMPLETO|COLESTEROL TOTAL E FRACOES|PROTEINAS TOTAIS E FRACOES|BILIRRUBINAS TOTAIS E FRACOES|URINA TIPO I|RELACAO.*ALBUMINA.*CREATININA|PAINEL.*VIRAL/.test(bn) || ['csf','pleural','culture'].includes(cat);
+        const knownPanel = /HEMOGRAMA\s+(?:COMPLETO|PARCIAL)|COLESTEROL TOTAL E FRACOES|PROTEINAS TOTAIS E FRACOES|BILIRRUBINAS TOTAIS E FRACOES|URINA TIPO I|RELACAO.*ALBUMINA.*CREATININA|PAINEL.*VIRAL/.test(bn) || ['csf','pleural','culture'].includes(cat);
         if (!knownPanel) {
           const clean = auditSafeBlock(block.text);
           const resultLabels = (clean.match(/RESULTADO/gi) || []).length;
@@ -2220,7 +2245,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     const cultures = [];
 
     const blocks = assayBlocks(text).filter(block => !isCoagulationBlock(block));
-    const panelNames = /HEMOGRAMA COMPLETO|COLESTEROL TOTAL E FRACOES|URINA TIPO I/;
+    const panelNames = /HEMOGRAMA\s+(?:COMPLETO|PARCIAL)|COLESTEROL TOTAL E FRACOES|URINA TIPO I/;
     for (const block of blocks) {
       const bn = fold(block.name);
       if (panelNames.test(bn)) continue;
@@ -2580,6 +2605,56 @@ Coleta:06/04/2026 11:48`);
     check('Bastonetes detectados são sempre exibidos', hemogramAdvanced.blood.some(x => x.abbr === 'Bast' && /120/.test(x.value)));
     check('Metamielócitos não são confundidos com mielócitos', hemogramAdvanced.blood.some(x => x.abbr === 'Meta') && !hemogramAdvanced.blood.some(x => x.abbr === 'Mielo'));
     check('Blastos zero não são exibidos', !hemogramAdvanced.blood.some(x => x.abbr === 'Blastos'));
+
+    const partialHemogramText = `VALOR DE REFERÊNCIA
+HEMOGRAMA PARCIAL
+SANGUE TOTAL EDTA
+Material:
+10,2 11,7 - 14,9 g/dL
+HEMOGLOBINA g/dL
+31,4 35,1 - 44,1 %
+HEMATÓCRITO %
+81,6 83,1 - 96,8 fL
+VCM (VOLUME MÉDIO) fL
+15,6 11,4 - 15,6 %
+RDW (VARIAÇÃO DE VOLUME) %
+26,5 27,7 - 32,7 pg
+HCM (HEMOGLOBINA MÉDIA) pg
+0
+ERITROBLASTOS em 100 leucócitos
+6550 3.470 - 8.290 /µL
+LEUCÓCITOS (*) /µL
+148 163 - 343 mil/µL
+PLAQUETAS mil/µL mil/µL
+Coleta:20/10/2026 05:21`;
+    const partialHemogram = compileReport(partialHemogramText);
+    const partialExpected = { Hb:'10,2', Ht:'31,4', VCM:'81,6', HCM:'26,5', RDW:'15,6', Leuco:'6550', Plaq:'148 mil' };
+    check('Hemograma parcial compila os sete campos disponíveis', Object.entries(partialExpected).every(([abbr,value]) => partialHemogram.blood.some(r => r.abbr === abbr && r.value === value)));
+    check('Hemograma parcial não inventa diferencial nem blastos', partialHemogram.blood.length === 7);
+    check('Hemograma parcial mantém alterações conforme o laudo', ['Hb','Ht','VCM','HCM','Plaq'].every(abbr => partialHemogram.blood.some(r => r.abbr === abbr && r.abnormal)) && ['RDW','Leuco'].every(abbr => partialHemogram.blood.some(r => r.abbr === abbr && !r.abnormal)));
+    check('Hemograma parcial preserva rastreabilidade e reconciliação', partialHemogram.qa.reviewCount === 0 && partialHemogram.qa.accountedBlocks === partialHemogram.qa.blockCount && partialHemogram.blood.every(r => r.sourceName === 'HEMOGRAMA PARCIAL' && r.secondCheck));
+    const completeSameLayout = compileReport(partialHemogramText.replace('HEMOGRAMA PARCIAL', 'HEMOGRAMA COMPLETO'));
+    check('Hemograma completo mantém leitura no mesmo layout', Object.entries(partialExpected).every(([abbr,value]) => completeSameLayout.blood.some(r => r.abbr === abbr && r.value === value)) && completeSameLayout.blood.length === 7);
+    const partialConventional = compileReport(`HEMOGRAMA PARCIAL VALOR DE REFERÊNCIA
+Material: SANGUE TOTAL EDTA
+HEMOGLOBINA 10,2 g/dL 11,7 - 14,9 g/dL
+HEMATÓCRITO 31,4 % 35,1 - 44,1 %
+VCM (VOLUME MÉDIO) 81,6 fL 83,1 - 96,8 fL
+HCM (HEMOGLOBINA MÉDIA) 26,5 pg 27,7 - 32,7 pg
+RDW (VARIAÇÃO DE VOLUME) 15,6 % 11,4 - 15,6 %
+LEUCÓCITOS (*) 6550 /µL 3.470 - 8.290 /µL
+PLAQUETAS mil/µL 148 mil/µL 163 - 343 mil/µL
+ERITROBLASTOS 0 em 100 leucócitos`);
+    check('Hemograma parcial também aceita tabela na ordem visual', Object.entries(partialExpected).every(([abbr,value]) => partialConventional.blood.some(r => r.abbr === abbr && r.value === value)) && partialConventional.blood.length === 7 && partialConventional.qa.reviewCount === 0);
+    const sparsePartial = compileReport(`HEMOGRAMA PARCIAL VALOR DE REFERÊNCIA
+HEMOGLOBINA 10,2 g/dL 11,7 - 14,9 g/dL
+PLAQUETAS 148 mil/µL 163 - 343 mil/µL
+UREIA VALOR DE REFERÊNCIA
+Material: SORO
+RESULTADO 43 mg/dL 17 a 48 mg/dL`);
+    check('Hemograma parcial aceita campos ausentes e respeita limite do bloco', sparsePartial.blood.filter(r => r.sourceName === 'HEMOGRAMA PARCIAL').map(r => r.abbr).sort().join(',') === 'Hb,Plaq');
+    const partialWithErythroblasts = compileReport(partialHemogramText.replace('0\nERITROBLASTOS', '2\nERITROBLASTOS'));
+    check('Eritroblastos positivos não são duplicados como blastos', partialWithErythroblasts.blood.some(r => r.abbr === 'Eritroblastos' && r.value === '2') && !partialWithErythroblasts.blood.some(r => r.abbr === 'Blastos'));
 
     const hemogramShiftPositive = compileReport(`VALOR DE REFERÊNCIAHEMOGRAMA COMPLETO
 SANGUE TOTAL EDTAMaterial:
