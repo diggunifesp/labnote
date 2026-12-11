@@ -183,7 +183,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
           <li>No hemograma completo ou parcial, <strong>VCM, HCM e RDW</strong> são sempre incluídos; neutrófilos, linfócitos, monócitos, eosinófilos e basófilos só aparecem quando fora da referência do próprio laudo.</li>
           <li>Populações de desvio ou células imaturas/atípicas (como bastonetes, metamielócitos, mielócitos, promielócitos e blastos) são sempre mostradas quando efetivamente detectadas.</li>
           <li>No coagulograma, o Tempo de Protrombina é resumido apenas como <strong>INR</strong>; o TTPA é mostrado como <strong>TTPA tempo em segundos (relação P/N)</strong>.</li>
-          <li>Na sorologia, teste treponêmico e VDRL sérico são padronizados como <strong>Sífilis-Treponêmico</strong> e <strong>Sífilis-VDRL</strong> e ficam juntos quando ambos estão presentes.</li>
+          <li>Na sorologia, teste treponêmico e VDRL sérico são padronizados como <strong>Treponêmico</strong> e <strong>VDRL</strong> e ficam juntos quando ambos estão presentes.</li>
           <li>O programa nunca infere sexo, idade, diagnóstico ou contexto clínico para escolher uma referência.</li>
           <li>Cada resultado é rastreável até um trecho desidentificado do laudo e passa por uma segunda checagem textual independente.</li>
           <li>Qualquer referência ambígua, bloco não reconciliado ou resultado sem confirmação é marcado como “Revisar”, exceto regras operacionais explicitamente definidas nesta versão (LDL/HDL/Vitamina D).</li>
@@ -202,7 +202,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
 
   const BLOOD_ORDER = [
     'AcUr','CaT','CaIon','CT','HDL','LDL','Trig','Cr','CK','FA','Glic','HbA1c','TSH',
-    'PTH','K','Alb','T4L','TGO','TGP','Ur','B12','Ferritina','Transferrina','IST','Vit D','Hb','Ht','VCM','HCM','RDW','Leuco',
+    'PTH','K','Alb','T4L','TGO','TGP','Ur','B12','Ferritina','Transferrina','IST','TIBC','AcFol','Vit D','Hb','Ht','VCM','HCM','RDW','Leuco',
     'Neut','Linf','Mono','Eos','Baso','Bast','Meta','Mielo','Promielo','GranImat','Blastos',
     'Mieloblastos','Monoblastos','Promono','Prolinf','LinfAtip','Plasm','CélImat','CélAtip','Eritroblastos','Plaq','INR','TTPA'
   ];
@@ -1186,7 +1186,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
         name = raw.slice(rx.lastIndex, lineEnd).trim();
       }
 
-      if (name) starts.push({ index, markerIndex:m.index, bodyStart:rx.lastIndex, name, lineEnd });
+      if (name && !/^[:\s]*(?:DE\s+)?\d/i.test(name)) starts.push({ index, markerIndex:m.index, bodyStart:rx.lastIndex, name, lineEnd });
     }
     return starts.map((x, i) => ({
       name: x.name,
@@ -1215,7 +1215,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       [/ASPARTATO AMINO TRANSFERASE|\b(?:TGO|AST)\b/, 'TGO'], [/ALANINA AMINO TRANSFERASE|\b(?:TGP|ALT)\b/, 'TGP'],
       [/GAMA GLUTAMIL TRANSFERASE|\bGGT\b/, 'GGT'], [/^FOSFORO$/, 'P'], [/^MAGNESIO$/, 'Mg'],
       [/^UREIA$/, 'Ur'], [/VITAMINA B12/, 'B12'], [/^FERRITINA$/, 'Ferritina'], [/^TRANSFERRINA$/, 'Transferrina'],
-      [/INDICE DE SATURACAO DE TRANSFERRINA|SATURACAO DE TRANSFERRINA/, 'IST'], [/VITAMINA D.*25/, 'Vit D'],
+      [/INDICE DE SATURACAO DE TRANSFERRINA|SATURACAO DE TRANSFERRINA/, 'IST'], [/CAPACIDADE TOTAL DE LIGACAO DO FERRO|\bTIBC\b/, 'TIBC'], [/ACIDO FOLICO|^FOLATO$/, 'AcFol'], [/VITAMINA D.*25/, 'Vit D'],
       [/FATOR REUMATOIDE/, 'FR'], [/VELOCIDADE.*HEMOSSEDIMENT|HEMOSSEDIMENTACAO|\bVHS\b/, 'VHS'], [/ANTICORPOS ANTINUCLEARES|FATOR ANTINUCLEAR|\bFAN\b/, 'FAN'],
       [/TESTOSTERONA TOTAL/, 'TestoT'], [/TESTOSTERONA LIVRE/, 'TestoL'],
       [/RELACAO.*ALBUMINA.*CREATININA|ALBUMINA.*CREATININA.*URIN/, 'RAC'], [/CREATININA.*URIN|URIN.*CREATININA/, 'CrUr'], [/MICROALBUMIN/, 'Microalb'],
@@ -1224,8 +1224,9 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       [/ANTI[- ]?HBE/, 'Anti-HBe'], [/HBEAG/, 'HBeAg'], [/ANTI[- ]?HAV.*IGM/, 'Anti-HAV IgM'], [/ANTI[- ]?HAV/, 'Anti-HAV'],
       [/ANTI[- ]?HCV/, 'Anti-HCV'], [/HBSAG|ANTIGENO.*HEPATITE B/, 'HBsAg'],
       [/ANTI[- ]?HIV|SOROLOGIA.*HIV|HIV.*ANTICORP|HIV 1.*2/, 'Anti-HIV'],
-      [/SIFILIS.*TREPONEM|TREPONEM.*SIFILIS|TESTE.*TREPONEM|TREPONEMA.*(?:ANTICORP|TOTAL)|ANTICORPOS.*TREPONEMA|ANTI[- ]?TREPONEMA/, 'Sífilis-Treponêmico'],
-      [/\bVDRL\b|NAO TREPONEM/, 'Sífilis-VDRL'],
+      [/\bVDRL\b|NAO TREPONEM/, 'VDRL'],
+      [/SIFILIS.*TREPONEM|TREPONEM.*SIFILIS|TESTE.*TREPONEM|TREPONEMA.*(?:ANTICORP|TOTAL)|ANTICORPOS.*TREPONEMA|ANTI[- ]?TREPONEMA/, 'Treponêmico'],
+      [/\bVDRL\b|NAO TREPONEM/, 'VDRL'],
       [/SIFILIS/, 'Sífilis'], [/SARS[- ]?COV[- ]?2|COVID/, 'COVID'],
       [/INFLUENZA A/, 'Influenza A'], [/INFLUENZA B/, 'Influenza B'], [/VSR|VIRUS SINCICIAL RESPIRATORIO|\bRSV\b/, 'VSR']
     ];
@@ -1279,6 +1280,8 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     const b = cleanBlock(blockText);
     const f = fold(b);
     const rIdx = f.indexOf('RESULTADO');
+    const explicit = b.match(/(?:^|\n)\s*RESULTADO\s*:?\s*(-?\d+(?:[.,]\d+)?)\s*(?:[µμu]g\/dL|ng\/mL|U\/L|pg\/mL)\b/i);
+    if (explicit) return {display:rawPt(explicit[1]), numeric:num(explicit[1])};
     const matIdx = f.indexOf('MATERIAL:');
 
     // HSP layout often places result + reference before the RESULTADO label.
@@ -1435,13 +1438,9 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     // so the presence of VDRL cannot suppress the treponemal result.
     if (subsections.treponemal) {
       let value = explicitQualitativeResult(subsections.treponemal);
-      if (!value) {
-        const g = extractGenericValue(subsections.treponemal);
-        if (g) value = g.display;
-      }
       if (value) {
         const abnormal = qualitativeAbnormal(subsections.treponemal, value);
-        out.push(makeResult('Sífilis-Treponêmico', value, abnormal, {
+        out.push(makeResult('Treponêmico', value, abnormal, {
           sourceName:block.name,
           sourceOverride:subsections.treponemal,
           category:'serology',
@@ -1454,7 +1453,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       const value = extractVdrlDisplay(subsections.vdrl);
       if (value) {
         const abnormal = qualitativeAbnormal(subsections.vdrl, value);
-        out.push(makeResult('Sífilis-VDRL', value, abnormal, {
+        out.push(makeResult('VDRL', value, abnormal, {
           sourceName:block.name,
           sourceOverride:subsections.vdrl,
           category:'serology',
@@ -1463,7 +1462,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       }
     }
 
-    if (out.length) return out;
+    if (out.length || subsections.vdrl || subsections.treponemal) return out;
 
     // Fallback for laboratories that send the two assays as separate blocks.
     const isVdrl = /\bVDRL\b|NAO TREPONEM|N[AÃ]O[- ]?TREPONEM/.test(whole);
@@ -1477,7 +1476,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       }
       if (value) {
         const abnormal = qualitativeAbnormal(cleaned, value);
-        out.push(makeResult('Sífilis-Treponêmico', value, abnormal, {
+        out.push(makeResult('Treponêmico', value, abnormal, {
           sourceName:block.name,
           category:'serology',
           syphilisSpecific:true
@@ -1489,7 +1488,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       const value = extractVdrlDisplay(cleaned);
       if (value) {
         const abnormal = qualitativeAbnormal(cleaned, value);
-        out.push(makeResult('Sífilis-VDRL', value, abnormal, {
+        out.push(makeResult('VDRL', value, abnormal, {
           sourceName:block.name,
           category:'serology',
           syphilisSpecific:true
@@ -1731,11 +1730,11 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
 
   function orderSerology(arr) {
     const indexed = arr.map((r, i) => ({ r, i }));
-    const pair = indexed.filter(x => x.r.abbr === 'Sífilis-Treponêmico' || x.r.abbr === 'Sífilis-VDRL');
+    const pair = indexed.filter(x => x.r.abbr === 'Treponêmico' || x.r.abbr === 'VDRL');
     if (!pair.length) return arr;
     const syph = [
-      ...pair.filter(x => x.r.abbr === 'Sífilis-Treponêmico'),
-      ...pair.filter(x => x.r.abbr === 'Sífilis-VDRL')
+      ...pair.filter(x => x.r.abbr === 'VDRL'),
+      ...pair.filter(x => x.r.abbr === 'Treponêmico')
     ];
     const ids = new Set(pair.map(x => x.i));
     const first = Math.min(...pair.map(x => x.i));
@@ -1765,7 +1764,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       'RAC':'RELACAO ALBUMINA/CREATININA','Cél':'CELULAS','Hemác':'HEMACIAS','Prot':'PROTEINA','Lact':'LACTATO','LDH':'LDH','ADA':'ADA',
       'pH':'PH','PCO2':'PCO2','PO2':'PO2','BIC':'HCO3','SpO2':'SPO2','BE':'BASE',
       'PI':'PRESSAO INICIAL','Vol':'VOLUME','Aspecto':'ASPECTO','Cor':'COR',
-      'VDRL pura':'AMOSTRA PURA','VDRL 1/8':'AMOSTRA DILUIDA','Sífilis-Treponêmico':'TREPONEM','Sífilis-VDRL':'VDRL'
+      'VDRL pura':'AMOSTRA PURA','VDRL 1/8':'AMOSTRA DILUIDA','Treponêmico':'TREPONEM','VDRL':'VDRL'
     };
     if (map[r.abbr]) return map[r.abbr];
     if (r.sourceName) return fold(r.sourceName);
@@ -1912,7 +1911,13 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     const targetNum = targetNumMatch ? num(targetNumMatch[0]) : null;
     const targetQual = targetNum === null ? fold(String(r.value || '').replace(/\s+/g,' ').trim()) : '';
 
-    if (r.abbr === 'Sífilis-VDRL') {
+    if (r.rawSpecific && ['FA','Vit D','TIBC','AcFol'].includes(r.abbr)) {
+      const units = {'FA':'U\\/L','Vit D':'ng\\/mL','TIBC':'[µμu]g\\/dL','AcFol':'ng\\/mL'};
+      const value = resultNearMarker(safe, units[r.abbr]);
+      if (value !== null && num(value) === targetNum) return {ok:true,reason:''};
+      return {ok:false,reason:'Resultado numérico não confirmado junto ao marcador RESULTADO.'};
+    }
+    if (r.abbr === 'VDRL') {
       const fv = fold(String(r.value || ''));
       const expectsNegative = /NAO REAGENTE|NEGATIV/.test(fv);
       const expectsPositive = /(^|\s)REAGENTE(\s|$)|POSITIV/.test(fv) && !expectsNegative;
@@ -1961,10 +1966,11 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
 
     const v = firstNumericFromDisplay(r.value);
     if (v !== null && r.abbr === 'LDL') return { state:v > 50 ? 'abnormal' : 'normal', candidates:1, fixedRule:'LDL > 50' };
+    if (v !== null && r.abbr === 'Vit D') return {state:v < 30 || v > 60 ? 'abnormal':'normal', candidates:1, fixedRule:'Vit D < 30 ou > 60 ng/mL'};
     if (v !== null && r.abbr === 'HDL') return { state:v < 40 ? 'abnormal' : 'normal', candidates:1, fixedRule:'HDL < 40' };
-    if (v === null || r.abbr === 'Sífilis-VDRL') {
+    if (v === null || r.abbr === 'VDRL') {
       const d = fold(r.value || '');
-      if (r.syphilisSpecific || r.abbr === 'Sífilis-Treponêmico' || r.abbr === 'Sífilis-VDRL') {
+      if (r.syphilisSpecific || r.abbr === 'Treponêmico' || r.abbr === 'VDRL') {
         const markerIdx = fb.indexOf('RESULTADO');
         const beforeResult = markerIdx >= 0 ? b.slice(0, markerIdx) : b;
         const refQ = qualitativeFromText(beforeResult);
@@ -2138,8 +2144,14 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       }
       if (ok) {
         accountedBlocks++;
+        if (/SIFILIS/.test(bn)) {
+          const sub = syphilisSubsections(block.text);
+          for (const [key,label] of [['vdrl','VDRL'],['treponemal','Treponêmico']]) {
+            if (sub[key] && !contexts.some(({r}) => r.abbr === label && fold(r.sourceName || '') === bn)) reviews.push({label, reasons:['Teste descrito sem resultado explícito no laudo.'], trace:sub[key]});
+          }
+        }
         const cat = categoryForBlock(block);
-        const knownPanel = /HEMOGRAMA\s+(?:COMPLETO|PARCIAL)|COLESTEROL TOTAL E FRACOES|PROTEINAS TOTAIS E FRACOES|BILIRRUBINAS TOTAIS E FRACOES|URINA TIPO I|RELACAO.*ALBUMINA.*CREATININA|PAINEL.*VIRAL/.test(bn) || ['csf','pleural','culture'].includes(cat);
+        const knownPanel = /SIFILIS|HEMOGRAMA\s+(?:COMPLETO|PARCIAL)|COLESTEROL TOTAL E FRACOES|PROTEINAS TOTAIS E FRACOES|BILIRRUBINAS TOTAIS E FRACOES|URINA TIPO I|RELACAO.*ALBUMINA.*CREATININA|PAINEL.*VIRAL/.test(bn) || ['csf','pleural','culture'].includes(cat);
         if (!knownPanel) {
           const clean = auditSafeBlock(block.text);
           const resultLabels = (clean.match(/RESULTADO/gi) || []).length;
@@ -2230,6 +2242,15 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     assign(extractUrea(text));
     assign(extractB12(text));
     assign(extractVitD(text));
+    for (const block of assayBlocks(text)) {
+      const abbr = aliasForName(block.name);
+      const units = {'FA':'U\\/L','Vit D':'ng\\/mL','TIBC':'[µμu]g\\/dL','AcFol':'ng\\/mL'};
+      if (!Object.prototype.hasOwnProperty.call(units,abbr)) continue;
+      const sec = cleanBlock(block.text);
+      const value = resultNearMarker(sec, units[abbr]);
+      const result = makeRawNumericAssay(abbr, block.name, sec, value);
+      if (result) { if (abbr === 'Vit D') {result.value=pt(num(value)); result.abnormal=num(value)<30||num(value)>60; result.fixedReferenceRule='Vit D < 30 ou > 60 ng/mL';} assign(result); }
+    }
     Object.assign(found, extractHemogram(text));
     const standaloneTrig = extractTrigStandalone(text);
     if (!found.Trig && standaloneTrig) assign(standaloneTrig);
@@ -2320,7 +2341,8 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
 
   function tokenText(r) {
     if (r.abbr === 'Cr' && Number.isFinite(r.egfr)) return `Cr ${r.value} (CKD-EPI ${pt(r.egfr, 0)})`;
-    return `${r.abbr} ${r.value}`;
+    const value = ['VDRL','Treponêmico'].includes(r.abbr) ? String(r.value).replace(/\bN[ÃA]O REAGENTE\b/gi,'Não Reagente').replace(/^REAGENTE\b/i,'Reagente') : r.value;
+    return `${r.abbr} ${value}`;
   }
 
   function plainText(compiled, _internal = false) {
@@ -2340,7 +2362,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     if (compiled.urine && compiled.urine.assays.length) lines.push(`Urina: ${compiled.urine.assays.map(tokenText).join(' / ')}`);
     if (compiled.csf && compiled.csf.length) lines.push(`Líquor: ${compiled.csf.map(tokenText).join(' / ')}`);
     if (compiled.pleural && compiled.pleural.length) lines.push(`LiqPleural: ${compiled.pleural.map(tokenText).join(' / ')}`);
-    if (compiled.serology.length) lines.push(`Sorologias: ${compiled.serology.map(tokenText).join(' / ')}`);
+    if (compiled.serology.length) lines.push(`Sorologias: ${compiled.serology.map((r,i) => (i ? (r.abbr === 'Treponêmico' && compiled.serology[i-1].abbr === 'VDRL' ? '; ' : ' / ') : '') + tokenText(r)).join('')}`);
     if (compiled.cultures && compiled.cultures.length) lines.push(`Culturas: ${compiled.cultures.map(tokenText).join(' / ')}`);
     return lines.join('\n\n');
   }
@@ -2503,11 +2525,11 @@ REAÇÃO DE FLOCULAÇÃOMétodo:
 SOROMaterial:
 Não reagenteRESULTADO NÃO REAGENTE
 Coleta:11/08/2026 08:00`);
-    const sidx = sif.serology.findIndex(x => x.abbr === 'Sífilis-Treponêmico');
-    const vidx = sif.serology.findIndex(x => x.abbr === 'Sífilis-VDRL');
+    const sidx = sif.serology.findIndex(x => x.abbr === 'Treponêmico');
+    const vidx = sif.serology.findIndex(x => x.abbr === 'VDRL');
     check('Teste treponêmico de sífilis recebe nome padronizado', sidx >= 0);
-    check('VDRL sérico recebe nome Sífilis-VDRL', vidx >= 0);
-    check('Testes de sífilis ficam juntos e em ordem', sidx >= 0 && vidx === sidx + 1);
+    check('VDRL sérico recebe nome VDRL', vidx >= 0);
+    check('Testes de sífilis ficam juntos e em ordem', sidx >= 0 && sidx === vidx + 1);
 
     const sifBody = compileReport(`VALOR DE REFERÊNCIASÍFILIS
 QUIMIOLUMINESCÊNCIAMétodo:
@@ -2522,15 +2544,15 @@ SOROMaterial:
 Não reagente
 RESULTADO NÃO REAGENTE
 Coleta:11/08/2026 08:00`);
-    const sbt = sifBody.serology.find(x => x.abbr === 'Sífilis-Treponêmico');
-    const sbv = sifBody.serology.find(x => x.abbr === 'Sífilis-VDRL');
+    const sbt = sifBody.serology.find(x => x.abbr === 'Treponêmico');
+    const sbv = sifBody.serology.find(x => x.abbr === 'VDRL');
     check('Sífilis com título genérico usa conteúdo do bloco para reconhecer treponêmico', !!sbt && /NAO REAGENTE/.test(fold(sbt.value)));
-    check('Sífilis-VDRL com título composto é separado', !!sbv && /NAO REAGENTE/.test(fold(sbv.value)));
+    check('VDRL com título composto é separado', !!sbv && /NAO REAGENTE/.test(fold(sbv.value)));
     check('Sífilis treponêmico claro não gera pendência', !!sbt && !sbt.needsReview);
     check('Sífilis VDRL claro não gera pendência', !!sbv && !sbv.needsReview);
-    const sbti = sifBody.serology.findIndex(x => x.abbr === 'Sífilis-Treponêmico');
-    const sbvi = sifBody.serology.findIndex(x => x.abbr === 'Sífilis-VDRL');
-    check('Sífilis permanece agrupada após parser específico', sbti >= 0 && sbvi === sbti + 1);
+    const sbti = sifBody.serology.findIndex(x => x.abbr === 'Treponêmico');
+    const sbvi = sifBody.serology.findIndex(x => x.abbr === 'VDRL');
+    check('Sífilis permanece agrupada após parser específico', sbti >= 0 && sbti === sbvi + 1);
 
     const sifPositive = compileReport(`VALOR DE REFERÊNCIASÍFILIS - TESTE TREPONÊMICO
 SOROMaterial:
@@ -2541,7 +2563,7 @@ SOROMaterial:
 Não reagenteRESULTADO REAGENTE
 TÍTULO: 1:8
 Coleta:11/08/2026 08:00`);
-    const spv = sifPositive.serology.find(x => x.abbr === 'Sífilis-VDRL');
+    const spv = sifPositive.serology.find(x => x.abbr === 'VDRL');
     check('VDRL não confunde referência negativa com resultado reagente', !!spv && /^REAGENTE/i.test(spv.value));
     check('VDRL reagente preserva título quando impresso', !!spv && /1:8/.test(spv.value));
     check('VDRL reagente é marcado como alterado contra referência não reagente', !!spv && spv.abnormal);
@@ -2567,12 +2589,12 @@ SOROMaterial:
 Obs.: valores iguais ou superiores a 10,0 UI/L indicam proteção contra a infecção.
 RESULTADO UI/L
 Coleta:06/04/2026 11:48`);
-    const schT = sifCombinedHsp.serology.find(x => x.abbr === 'Sífilis-Treponêmico');
-    const schV = sifCombinedHsp.serology.find(x => x.abbr === 'Sífilis-VDRL');
+    const schT = sifCombinedHsp.serology.find(x => x.abbr === 'Treponêmico');
+    const schV = sifCombinedHsp.serology.find(x => x.abbr === 'VDRL');
     const schHbs = sifCombinedHsp.serology.find(x => x.abbr === 'Anti-HBs');
     check('Bloco único HSP de sífilis extrai teste treponêmico', !!schT && /NAO REAGENTE/.test(fold(schT.value)));
     check('Bloco único HSP de sífilis extrai VDRL separadamente', !!schV && /NAO REAGENTE/.test(fold(schV.value)));
-    check('Bloco único HSP mantém sífilis treponêmico e VDRL juntos', sifCombinedHsp.serology.findIndex(x=>x.abbr==='Sífilis-VDRL') === sifCombinedHsp.serology.findIndex(x=>x.abbr==='Sífilis-Treponêmico') + 1);
+    check('Bloco único HSP mantém sífilis treponêmico e VDRL juntos', sifCombinedHsp.serology.findIndex(x=>x.abbr==='Treponêmico') === sifCombinedHsp.serology.findIndex(x=>x.abbr==='VDRL') + 1);
     check('Anti-HBs numérico antes da referência preserva 76,52', !!schHbs && schHbs.value === '76,52');
 
 
@@ -2895,6 +2917,33 @@ Coleta:02/10/2026 22:38`);
     check('AST e TGO isoladas continuam reconhecidas', ['AST', 'TGO', 'TGO/AST', 'ASPARTATO AMINO TRANSFERASE - TGO/AST'].every(x => aliasForName(x) === 'TGO'));
     check('AST dentro de outra palavra não é TGO', aliasForName('ELASTASE') === 'ELASTASE');
 
+    const labnoteRegression = compileReport(`FOSFATASE ALCALINA - FAL VALOR DE REFERÊNCIA
+Material: SORO
+RESULTADO 71 U/L 35 a 104 U/L
+CAPACIDADE TOTAL DE LIGAÇÃO DO FERRO - TIBC VALOR DE REFERÊNCIA
+Material: SORO
+RESULTADO 434 µg/dL 250 a 450 µg/dL
+ÁCIDO FÓLICO VALOR DE REFERÊNCIA
+Material: SORO
+RESULTADO 11,75 ng/mL 5,6 a 45,8 ng/mL
+VITAMINA D - 25 HIDROXI VALOR DE REFERÊNCIA
+Material: SORO
+RESULTADO 27,0 ng/mL
+Grupos de risco: 30,0 a 60,0 ng/mL
+VALOR DE REFERÊNCIA: DE 172 A 890 pg/mL`);
+    for (const [abbr,value] of [['FA','71'],['TIBC','434'],['AcFol','11,75'],['Vit D','27']]) {
+      check('Regressão HSP '+abbr, labnoteRegression.blood.some(r => r.abbr === abbr && r.value === value && !r.needsReview));
+    }
+    check('Referência isolada não cria bloco', !labnoteRegression.qa.reviews.some(r => /DE 172 A 890/.test(r.label)));
+    const missingTrep = compileReport(`REAÇÃO SOROLÓGICA PARA SÍFILIS VALOR DE REFERÊNCIA
+Material: SORO
+TESTE NÃO TREPONÊMICO - VDRL
+RESULTADO NÃO REAGENTE
+TÍTULO NÃO REAGENTE
+TESTE TREPONÊMICO
+Metodo: ELETROQUIMIOLUMINESCÊNCIA (ECLIA)
+TESTE TREPONÊMICO CONFIRMATÓRIO - FTABS`);
+    check('Não inventa resultado treponêmico ausente', !missingTrep.serology.some(r => r.abbr === 'Treponêmico') && missingTrep.qa.reviews.some(r => r.label === 'Treponêmico'));
     return { passed: total - failures.length, total, failures };
   }
 
