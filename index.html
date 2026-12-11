@@ -1498,8 +1498,27 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     return out;
   }
 
+  // Anti-HBs: preserve censored quantitative results, never use the reference as the result.
+  function antiHbsBound(blockText) {
+    const b = cleanBlock(blockText);
+    const n = '([0-9]+(?:[.,][0-9]+)?)';
+    const op = '(Sup(?:erior)?\\.?\\s*(?:a\\s+)?|Inf(?:erior)?\\.?\\s*(?:a\\s+)?|[<>])';
+    const unit = '(?:UI|IU|mUI|mIU)\\s*\\/\\s*(?:mL|L)';
+    const patterns = [
+      new RegExp('(?:^|\\n)\\s*RESULTADO\\s*:?\\s*'+op+'\\s*'+n+'\\s*'+unit,'i'),
+      new RegExp('(?:^|\\n)\\s*'+op+'\\s*'+n+'\\s*(?:'+unit+'\\s*)?RESULTADO\\b','i')
+    ];
+    for (const rx of patterns) {
+      const m = b.match(rx);
+      if (m) return {display:(/^(?:sup|>)/i.test(m[1])?'>':'<')+rawPt(m[2]),numeric:num(m[2])};
+    }
+    const before = b.slice(0,b.search(/\bRESULTADO\b/i) < 0 ? 0 : b.search(/\bRESULTADO\b/i));
+    const m = before.match(new RegExp('MATERIAL:\\s*\\n\\s*'+op+'\\s*'+n+'(?=\\s|$)','i'));
+    return m ? {display:(/^(?:sup|>)/i.test(m[1])?'>':'<')+rawPt(m[2]),numeric:num(m[2])} : null;
+  }
+
   function parseGenericAssay(block) {
-    const value = extractGenericValue(block.text);
+    const value = (aliasForName(block.name) === 'Anti-HBs' && antiHbsBound(block.text)) || extractGenericValue(block.text);
     if (!value) return null;
     const abbr = aliasForName(block.name);
     const abnormal = value.numeric === null ? qualitativeAbnormal(block.text, value.display) : genericAbnormal(block.text, value);
@@ -1850,6 +1869,15 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
         return { state:j.every(Boolean)?'normal':j.every(x=>!x)?'abnormal':'ambiguous', candidates:j.length };
       }
     }
+    if (r.abbr === 'Anti-HBs') {
+      const m = fold(b).match(/NAO REAGENTE\s*:?\s*(?:INFERIOR\s+A|MENOR\s+QUE|<)\s*([0-9]+(?:[.,][0-9]+)?)/);
+      if (m) {
+        const cutoff = num(m[1]), d = String(r.value).trim();
+        if (d.startsWith('>')) return {state:v >= cutoff ? 'abnormal':'ambiguous',candidates:1};
+        if (d.startsWith('<')) return {state:v <= cutoff ? 'normal':'ambiguous',candidates:1};
+        return {state:v >= cutoff ? 'abnormal':'normal',candidates:1};
+      }
+    }
     if (r.abbr === 'LDL') return { state:v > 50 ? 'abnormal' : 'normal', candidates:1, fixedRule:'LDL > 50' };
     if (r.abbr === 'HDL') return { state:v < 40 ? 'abnormal' : 'normal', candidates:1, fixedRule:'HDL < 40' };
     if (r.abbr === 'TGO') {
@@ -1895,6 +1923,10 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
   function textualSecondCheck(source, r) {
     const safe = auditSafeBlock(source || '');
     if (!safe) return { ok:false, reason:'Trecho-fonte não localizado.' };
+    if (r.abbr === 'Anti-HBs' && /^[<>]/.test(r.value)) {
+      const parsed = antiHbsBound(safe);
+      return parsed && parsed.display === r.value ? {ok:true,reason:''} : {ok:false,reason:'Limite quantitativo de Anti-HBs não confirmado no resultado.'};
+    }
 
     if (r.abbr === 'TTPA') {
       const fv = fold(safe);
@@ -2944,6 +2976,18 @@ TESTE TREPONÊMICO
 Metodo: ELETROQUIMIOLUMINESCÊNCIA (ECLIA)
 TESTE TREPONÊMICO CONFIRMATÓRIO - FTABS`);
     check('Não inventa resultado treponêmico ausente', !missingTrep.serology.some(r => r.abbr === 'Treponêmico') && missingTrep.qa.reviews.some(r => r.label === 'Treponêmico'));
+    for (const [row, expected, reactive] of [
+      ['RESULTADO Sup 1000 UI/L Não Reagente: inferior a 10,0 UI/L','>1000',true],
+      ['RESULTADO Inf 2 UI/L Não Reagente: inferior a 10,0 UI/L','<2',false],
+      ['RESULTADO >1000 UI/L Não Reagente: inferior a 10,0 UI/L','>1000',true],
+      ['RESULTADO Superior a 1000 UI/L Não Reagente: inferior a 10,0 UI/L','>1000',true]
+    ]) {
+      const report = compileReport('HEPATITE B - ANTI-HBs VALOR DE REFERÊNCIA\nMaterial: SORO\n'+row+'\nObs.: valores iguais ou superiores a 10,0 UI/L indicam proteção.');
+      const h = report.serology.find(x=>x.abbr==='Anti-HBs');
+      check('Anti-HBs '+row, !!h && h.value===expected && h.abnormal===reactive && !h.needsReview);
+    }
+    const reversedHbs = compileReport('VALOR DE REFERÊNCIAHEPATITE B - ANTI-HBs\nSOROMaterial:\nSup 1000 Não Reagente: inferior a 10,0 UI/L\nRESULTADO UI/L');
+    check('Anti-HBs limite antes do marcador', reversedHbs.serology.some(x=>x.abbr==='Anti-HBs' && x.value==='>1000' && x.abnormal && !x.needsReview));
     return { passed: total - failures.length, total, failures };
   }
 
