@@ -2184,7 +2184,8 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
         }
         const cat = categoryForBlock(block);
         const knownPanel = /SIFILIS|HEMOGRAMA\s+(?:COMPLETO|PARCIAL)|COLESTEROL TOTAL E FRACOES|PROTEINAS TOTAIS E FRACOES|BILIRRUBINAS TOTAIS E FRACOES|URINA TIPO I|RELACAO.*ALBUMINA.*CREATININA|PAINEL.*VIRAL/.test(bn) || ['csf','pleural','culture'].includes(cat);
-        if (!knownPanel) {
+        const verifiedVitD = /VITAMINA D.*25/.test(bn) && contexts.some(({r}) => r.abbr === 'Vit D' && r.secondCheck && !r.needsReview && num(resultNearMarker(auditSafeBlock(block.text), 'ng\\/mL')) === num(r.value));
+        if (!knownPanel && !verifiedVitD) {
           const clean = auditSafeBlock(block.text);
           const resultLabels = (clean.match(/RESULTADO/gi) || []).length;
           const numericRows = clean.split('\n').filter(line => /^\s*-?[0-9]+(?:[.,][0-9]+)?\s+/.test(line) && /(mg\/dL|g\/dL|U\/L|mUI\/mL|ng\/mL|pg\/mL|mmol\/L|%|c[eé]lulas?\/|\/mm)/i.test(line)).length;
@@ -2967,6 +2968,17 @@ VALOR DE REFERÊNCIA: DE 172 A 890 pg/mL`);
       check('Regressão HSP '+abbr, labnoteRegression.blood.some(r => r.abbr === abbr && r.value === value && !r.needsReview));
     }
     check('Referência isolada não cria bloco', !labnoteRegression.qa.reviews.some(r => /DE 172 A 890/.test(r.label)));
+    const vitdHsp48 = compileReport(`VITAMINA D - 25 HIDROXI VALOR DE REFERÊNCIA
+Metodo: ELETROQUIMIOLUMINESCÊNCIA (ECLIA)
+Material: SORO
+RESULTADO 48,0 ng/mL População saudável (até 60 anos):
+acima de 20,0 ng/mL
+Grupos de risco: 30,0 a 60,0 ng/mL
+Risco de toxicidade e hipercalcemia:
+acima de 100,0 ng/mL
+Resultados Anteriores:12/02/26 (65)17/06/25 (38)26/05/25 (28)
+Coleta:08/12/2026 11:55`);
+    check('Vitamina D HSP 48 sem pendências', vitdHsp48.blood.some(r => r.abbr === 'Vit D' && r.value === '48' && !r.needsReview) && !vitdHsp48.qa.reviews.some(r => /VITAMINA D|Vit D/i.test(r.label)));
     const missingTrep = compileReport(`REAÇÃO SOROLÓGICA PARA SÍFILIS VALOR DE REFERÊNCIA
 Material: SORO
 TESTE NÃO TREPONÊMICO - VDRL
