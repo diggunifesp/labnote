@@ -1015,6 +1015,16 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     return r ? makeResult('PTH', pt(r.value, 1), r.abnormal) : null;
   }
 
+  function vitaminDValue(source) {
+    const b = cleanBlock(source || '');
+    const explicit = b.match(/(?:^|\n)\s*RESULTADO\s*:?\s*(\d+(?:[.,]\d+)?)\s*ng\s*\/\s*mL\b/i);
+    if (explicit) return num(explicit[1]);
+    // PDF extraction may place the result before its label, with reference prose between them.
+    const legacy = b.match(/Material:\s*\n\s*(\d+(?:[.,]\d+)?)(?=\s|$)/i);
+    if (legacy && /RESULTADO\s*:?\s*ng\s*\/\s*mL/i.test(b)) return num(legacy[1]);
+    return num(resultNearMarker(b, 'ng\\/mL'));
+  }
+
   function extractVitD(text) {
     const sec = section(text, 'VITAMINA D - 25 HIDROXI');
     if (!sec) return null;
@@ -1943,7 +1953,11 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     const targetNum = targetNumMatch ? num(targetNumMatch[0]) : null;
     const targetQual = targetNum === null ? fold(String(r.value || '').replace(/\s+/g,' ').trim()) : '';
 
-    if (r.rawSpecific && ['FA','Vit D','TIBC','AcFol'].includes(r.abbr)) {
+    if (r.abbr === 'Vit D') {
+      const actual = vitaminDValue(safe);
+      return actual !== null && actual === targetNum ? {ok:true,reason:''} : {ok:false,reason:'Resultado de vitamina D não confirmado no trecho-fonte.'};
+    }
+    if (r.rawSpecific && ['FA','TIBC','AcFol'].includes(r.abbr)) {
       const units = {'FA':'U\\/L','Vit D':'ng\\/mL','TIBC':'[µμu]g\\/dL','AcFol':'ng\\/mL'};
       const value = resultNearMarker(safe, units[r.abbr]);
       if (value !== null && num(value) === targetNum) return {ok:true,reason:''};
@@ -2184,7 +2198,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
         }
         const cat = categoryForBlock(block);
         const knownPanel = /SIFILIS|HEMOGRAMA\s+(?:COMPLETO|PARCIAL)|COLESTEROL TOTAL E FRACOES|PROTEINAS TOTAIS E FRACOES|BILIRRUBINAS TOTAIS E FRACOES|URINA TIPO I|RELACAO.*ALBUMINA.*CREATININA|PAINEL.*VIRAL/.test(bn) || ['csf','pleural','culture'].includes(cat);
-        const verifiedVitD = /VITAMINA D.*25/.test(bn) && contexts.some(({r}) => r.abbr === 'Vit D' && r.secondCheck && !r.needsReview && num(resultNearMarker(auditSafeBlock(block.text), 'ng\\/mL')) === num(r.value));
+        const verifiedVitD = aliasForName(block.name) === 'Vit D' && contexts.some(({r}) => r.abbr === 'Vit D' && r.secondCheck && !r.needsReview && vitaminDValue(block.text) !== null && vitaminDValue(block.text) === num(r.value));
         if (!knownPanel && !verifiedVitD) {
           const clean = auditSafeBlock(block.text);
           const resultLabels = (clean.match(/RESULTADO/gi) || []).length;
@@ -2280,8 +2294,8 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       const units = {'FA':'U\\/L','Vit D':'ng\\/mL','TIBC':'[µμu]g\\/dL','AcFol':'ng\\/mL'};
       if (!Object.prototype.hasOwnProperty.call(units,abbr)) continue;
       const sec = cleanBlock(block.text);
-      const value = resultNearMarker(sec, units[abbr]);
-      const result = makeRawNumericAssay(abbr, block.name, sec, value);
+      const value = abbr === 'Vit D' ? vitaminDValue(sec) : resultNearMarker(sec, units[abbr]);
+      const result = makeRawNumericAssay(abbr, block.name, sec, value === null ? null : String(value));
       if (result) { if (abbr === 'Vit D') {result.value=pt(num(value)); result.abnormal=num(value)<30||num(value)>60; result.fixedReferenceRule='Vit D < 30 ou > 60 ng/mL';} assign(result); }
     }
     Object.assign(found, extractHemogram(text));
@@ -2979,6 +2993,16 @@ acima de 100,0 ng/mL
 Resultados Anteriores:12/02/26 (65)17/06/25 (38)26/05/25 (28)
 Coleta:08/12/2026 11:55`);
     check('Vitamina D HSP 48 sem pendências', vitdHsp48.blood.some(r => r.abbr === 'Vit D' && r.value === '48' && !r.needsReview) && !vitdHsp48.qa.reviews.some(r => /VITAMINA D|Vit D/i.test(r.label)));
+    const vitdPdf48 = compileReport(`VALOR DE REFERÊNCIAVITAMINA D - 25 HIDROXI
+Metodo: ELETROQUIMIOLUMINESCÊNCIA (ECLIA)
+SOROMaterial:
+48,0 População saudável (até 60 anos): acima de 20,0 ng/mL
+Grupos de risco: 30,0 a 60,0 ng/mL
+Risco de toxicidade e hipercalcemia: acima de 100,0 ng/mL
+RESULTADO ng/mL
+Resultados Anteriores:12/02/26 (65)17/06/25 (38)
+Coleta:08/12/2026 11:55`);
+    check('Vitamina D HSP ordem PDF 48 sem pendências', vitdPdf48.blood.some(r => r.abbr === 'Vit D' && r.value === '48' && !r.needsReview) && !vitdPdf48.qa.reviews.some(r => /VITAMINA D|Vit D/i.test(r.label)));
     const missingTrep = compileReport(`REAÇÃO SOROLÓGICA PARA SÍFILIS VALOR DE REFERÊNCIA
 Material: SORO
 TESTE NÃO TREPONÊMICO - VDRL
