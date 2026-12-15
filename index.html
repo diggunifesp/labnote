@@ -725,7 +725,29 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       {sourceName:block.name,sourceOverride:sec,rawSpecific:true});
   }
 
+  function pcrPrimarySection(source) {
+    return auditSafeBlock(source).split(/(?:^|\n)\s*(?:COMENT[AÁ]RIOS?|FONTE|OBSERVA[CÇ][ÕO]ES?|ATEN[CÇ][ÃA]O)\b/i)[0];
+  }
+
+  function pcrValue(source) {
+    const s = pcrPrimarySection(source);
+    const direct = resultNearMarker(s, '(?:mg\\/dL|mg\\/L)');
+    if (direct !== null) return direct;
+    // Ordem de extração do PDF: valor, referência, depois marcador.
+    const m = s.match(/(?:^|\n)\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:Inferior\s+a|Menor\s+que|At[eé]|<)\s*[0-9]+(?:[.,][0-9]+)?\s*(?:mg\/dL|mg\/L)\s*RESULTADO\s*(?:mg\/dL|mg\/L)/i);
+    return m ? m[1] : null;
+  }
+
+  function pcrReference(source, value) {
+    const s = pcrPrimarySection(source);
+    const refs = [...s.matchAll(/(inferior\s*a|menor\s+que|at[eé]|<)\s*([0-9]+(?:[.,][0-9]+)?)\s*(mg\/dL|mg\/L)/gi)];
+    if (refs.length !== 1) return null;
+    const m=refs[0], limit=num(m[2]);
+    return {state:(/^at/i.test(m[1]) ? value>limit : value>=limit)?'abnormal':'normal',candidates:1};
+  }
+
   function specificResultValue(sec, abbr) {
+    if (abbr === 'PCR') return pcrValue(sec);
     const units = {'FA':'U\\/L','Ferro':'[µμu]g\\/dL','PCR':'mg\\/L|mg\\/dL','TIBC':'[µμu]g\\/dL','AcFol':'ng\\/mL'};
     if (abbr === 'IST') {
       const m = sec.match(/(?:^|\n)\s*(?:[ÍI]NDICE\s*[:]?\s*([0-9]+(?:[.,][0-9]+)?)\s*%|([0-9]+(?:[.,][0-9]+)?)\s*[ÍI]NDICE\s*%|([0-9]+(?:[.,][0-9]+)?)\s+[0-9.,]+\s*(?:a|-)\s*[0-9.,]+\s*%?\s*[ÍI]NDICE\s*%)/i);
@@ -1229,6 +1251,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
         name = raw.slice(rx.lastIndex, lineEnd).trim();
       }
 
+      if (/^(?:ATEN[CÇ][ÃA]O|OBSERVA[CÇ][ÃA]O|NOTA\b|COMENT[AÁ]RIO)/i.test(name)) continue;
       if (name && !/^[:\s]*(?:DE\s+)?\d/i.test(name)) starts.push({ index, markerIndex:m.index, bodyStart:rx.lastIndex, name, lineEnd });
     }
     return starts.map((x, i) => ({
@@ -1565,7 +1588,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     if (!value) return null;
     const abbr = aliasForName(block.name);
     const abnormal = value.numeric === null ? qualitativeAbnormal(block.text, value.display) : genericAbnormal(block.text, value);
-    return makeResult(abbr, value.display, abnormal, {
+    return makeResult(abbr, abbr==='PCR' && value.numeric!==null ? pt(value.numeric,4) : value.display, abnormal, {
       sourceName: block.name,
       category: categoryForBlock(block),
       generic: true
@@ -1896,6 +1919,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     const b = auditSafeBlock(source);
     const v = firstNumericFromDisplay(r.value);
     if (v === null) return null;
+    if (context === 'blood' && r.abbr === 'PCR') return pcrReference(b,v) || {state:'unknown',candidates:0};
     if (context === 'csf' && r.abbr === 'Prot') {
       const vals = [...b.matchAll(/(?:Ventricular|Cisternal|Lombar):\s*([0-9]+(?:[.,][0-9]+)?)\s*a\s*([0-9]+(?:[.,][0-9]+)?)/gi)]
         .map(m => [num(m[1]), num(m[2])]).filter(x => x.every(Number.isFinite));
@@ -1986,6 +2010,10 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     const targetNum = targetNumMatch ? num(targetNumMatch[0]) : null;
     const targetQual = targetNum === null ? fold(String(r.value || '').replace(/\s+/g,' ').trim()) : '';
 
+    if (r.abbr === 'PCR') {
+      const actual=pcrValue(safe);
+      return actual!==null && num(actual)===targetNum ? {ok:true,reason:''} : {ok:false,reason:'Resultado de PCR não confirmado junto ao marcador RESULTADO.'};
+    }
     if (r.abbr === 'Vit D') {
       const actual = vitaminDValue(safe);
       return actual !== null && actual === targetNum ? {ok:true,reason:''} : {ok:false,reason:'Resultado de vitamina D não confirmado no trecho-fonte.'};
@@ -2235,9 +2263,10 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
         }
         const cat = categoryForBlock(block);
         const knownPanel = /^RETICULOCITOS$|SIFILIS|HEMOGRAMA\s+(?:COMPLETO|PARCIAL)|COLESTEROL TOTAL E FRACOES|PROTEINAS TOTAIS E FRACOES|BILIRRUBINAS TOTAIS E FRACOES|URINA TIPO I|RELACAO.*ALBUMINA.*CREATININA|PAINEL.*VIRAL/.test(bn) || ['csf','pleural','culture'].includes(cat);
+        const verifiedPCR = aliasForName(block.name)==='PCR' && contexts.some(({r})=>r.abbr==='PCR' && r.secondCheck && !r.needsReview && pcrValue(block.text)!==null && num(pcrValue(block.text))===firstNumericFromDisplay(r.value));
         const verifiedSpecific = ['FA','PCR','Ferro','IST'].includes(aliasForName(block.name)) && contexts.some(({r}) => r.abbr === aliasForName(block.name) && r.rawSpecific && r.secondCheck && !r.needsReview && num(specificResultValue(cleanBlock(block.text),r.abbr)) === firstNumericFromDisplay(r.value));
         const verifiedVitD = aliasForName(block.name) === 'Vit D' && contexts.some(({r}) => r.abbr === 'Vit D' && r.secondCheck && !r.needsReview && vitaminDValue(block.text) !== null && vitaminDValue(block.text) === num(r.value));
-        if (!knownPanel && !verifiedVitD && !verifiedSpecific) {
+        if (!knownPanel && !verifiedVitD && !verifiedSpecific && !verifiedPCR) {
           const clean = auditSafeBlock(block.text);
           const resultLabels = (clean.match(/RESULTADO/gi) || []).length;
           const numericRows = clean.split('\n').filter(line => /^\s*-?[0-9]+(?:[.,][0-9]+)?\s+/.test(line) && /(mg\/dL|g\/dL|U\/L|mUI\/mL|ng\/mL|pg\/mL|mmol\/L|%|c[eé]lulas?\/|\/mm)/i.test(line)).length;
@@ -3083,6 +3112,21 @@ CONTAGEM ABSOLUTA 71808 /µL 22.000 - 94.000 /µL`);
     for(const [abbr,value] of [['Ferro','78'],['PCR','5,4'],['FA','77'],['IST','21,9%'],['Reticulócitos','71808 (1,8%)']]) check('HSP dezembro '+abbr,hspDec.blood.some(r=>r.abbr===abbr&&r.value===value&&!r.needsReview));
     check('HSP dezembro sem pendências',hspDec.qa.reviewCount===0);
     check('PCR acima da referência',hspDec.blood.some(r=>r.abbr==='PCR'&&r.abnormal));
+    const pcrPdfDec = compileReport(`VALOR DE REFERÊNCIAPROTEÍNA C REATIVA ULTRA SENSÍVEL - PCR
+Método: IMUNOTURBIDIMÉTRICO
+SOROMaterial:
+5,40 Inferior a 5 mg/L
+RESULTADO mg/L
+COMENTÁRIOS
+Para avaliação do risco de doença cardiovascular:
+Baixo risco: Inferior a 1 mg/L
+Risco intermediário: 1 a 3 mg/L
+Alto risco: Superior a 3 mg/L
+Resultados superiores a 10 mg/L podem estar associados a processos infecciosos.
+Atenção ao novo valor de referência, comentários e fonte a partir de 30-10-2026
+Coleta:07/12/2026 12:22`);
+    check('PCR PDF HSP normaliza e usa referência primária',pcrPdfDec.blood.some(r=>r.abbr==='PCR'&&r.value==='5,4'&&r.abnormal&&!r.needsReview));
+    check('PCR PDF HSP sem falsas pendências',pcrPdfDec.qa.reviewCount===0);
     return { passed: total - failures.length, total, failures };
   }
 
