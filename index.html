@@ -1772,7 +1772,9 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       b.match(/(?:^|\n)\s*([A-Z][a-z]+(?:\s+[a-z][a-z-]+){1,2})\s*(?:Negativ[oa]\s*)?RESULTADO\b/);
     const count = b.match(/CONTAGEM DE COL[ÔO]NIAS\s*([<>≤≥]?)\s*([\d.]+(?:,\d+)?)\s*UFC\s*\/\s*mL/i) ||
       b.match(/([<>≤≥]?)\s*([\d.]+(?:,\d+)?)\s*(?:UFC\s*\/\s*mL\s*)?CONTAGEM DE COL[ÔO]NIAS/i);
-    if (!organism || !count) return null;
+    const isolated = organism || b.match(/\b([A-Z][a-z]{2,}\s+[a-z]{2,}(?:\s+[a-z]{2,})?)\s*(?=Negativ[oa]|RESULTADO)/) || b.match(/RESULTADO\s*:?\s*(?:Negativ[oa]\s*)?([A-Z][a-z]{2,}\s+[a-z]{2,})/) || b.match(/(?:^|\n)\s*(Escherichia coli|Klebsiella pneumoniae|Proteus mirabilis|Enterococcus faecalis|Pseudomonas aeruginosa|Staphylococcus saprophyticus)\b/i);
+    const colonies = count || b.match(/([<>≤≥]?)\s*([\d.]+(?:,\d+)?)\s*(?:UFC\s*\/\s*mL)?\s*(?:CONTAGEM DE COL[ÔO]NIAS|UFC\s*\/\s*mL)/i) || b.match(/CONTAGEM DE COL[ÔO]NIAS\s*(?:UFC\s*\/\s*mL)?\s*([<>≤≥]?)\s*([\d.]+(?:,\d+)?)/i);
+    if (!isolated || !colonies) return null;
     const drugs = [
       ['Amicacina','AMICACINA'], ['Amoxicilina/Clavulanato (VO)','AMOX\\.?\\s*/\\s*AC\\.?\\s*CLAV\\.?\\s*\\(VO\\)'],
       ['Amoxicilina/Clavulanato (IV)','AMOX\\.?\\s*/\\s*AC\\.?\\s*CLAV\\.?\\s*\\(IV\\)'],
@@ -1788,8 +1790,15 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       const k = /RESISTENTE/.test(m[2])?'R':/AUMENTANDO|INTERMEDIARIO/.test(m[2])?'I':'S';
       if (d && !antibiogram[k].includes(d[0])) antibiogram[k].push(d[0]);
     }
+    // Some PDF viewers copy the susceptibility before the drug name.
+    const reverse = new RegExp('(SENSIVEL\\s*,?\\s*(?:DOSE\\s*PADRAO|AUMENTANDO\\s*EXPOSICAO)|RESISTENTE|INTERMEDIARIO)\\s*[-.:]*\\s*('+drugs.map(d=>d[1]).join('|')+')','g');
     const expected = [...f.matchAll(/SENSIVEL\s*,?\s*(?:DOSE|AUMENTANDO)|RESISTENTE|INTERMEDIARIO/g)].length;
-    return {display:organism[1]+' '+(count[1]?count[1]+' ':'')+Number(num(count[2])).toLocaleString('pt-BR')+'UFC/mL', antibiogram, incomplete:expected!==Object.values(antibiogram).flat().length};
+    if (!Object.values(antibiogram).flat().length) for (const m of f.matchAll(reverse)) {
+      const d=drugs.find(x=>new RegExp('^(?:'+x[1]+')$').test(m[2]));
+      const k=/RESISTENTE/.test(m[1])?'R':/AUMENTANDO|INTERMEDIARIO/.test(m[1])?'I':'S';
+      if(d&&!antibiogram[k].includes(d[0])) antibiogram[k].push(d[0]);
+    }
+    return {display:isolated[1].trim()+' '+(colonies[1]?colonies[1]+' ':'')+Number(num(colonies[2])).toLocaleString('pt-BR')+'UFC/mL', antibiogram, incomplete:expected!==Object.values(antibiogram).flat().length};
   }
   function antibiogramLines(r) {
     if (!r.antibiogram || !Object.values(r.antibiogram).some(a=>a.length)) return [];
@@ -1800,6 +1809,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       const p = urineCultureFields(block.text);
       if (p) return makeResult('Urocultura',p.display,true,{category:'culture',sourceName:block.name,antibiogram:p.antibiogram,structuredCulture:true,reviewReasons:p.incomplete?['Antibiograma parcialmente reconciliado.']:[]});
     }
+    if (/UROCULTURA/.test(fold(block.name)) && /CONTAGEM DE COL[ÔO]NIAS|UFC\s*\/\s*mL|SENSIVEL|SENSÍVEL|RESISTENTE/i.test(block.text)) return makeResult('Urocultura','Resultado não reconciliado',false,{category:'culture',sourceName:block.name,reviewReasons:['Não foi possível confirmar o microrganismo e a contagem de colônias.']});
     const value = extractGenericValue(block.text);
     if (!value) return null;
     const n = fold(block.name);
@@ -1952,6 +1962,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     const b = auditSafeBlock(source);
     const v = firstNumericFromDisplay(r.value);
     if (v === null) return null;
+    if (context === 'blood' && r.abbr === 'Cortisol') return {state:'unknown',candidates:0};
     if (context === 'blood' && r.abbr === 'PCR') return pcrReference(b,v) || {state:'unknown',candidates:0};
     if (context === 'csf' && r.abbr === 'Prot') {
       const vals = [...b.matchAll(/(?:Ventricular|Cisternal|Lombar):\s*([0-9]+(?:[.,][0-9]+)?)\s*a\s*([0-9]+(?:[.,][0-9]+)?)/gi)]
