@@ -202,9 +202,9 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
 
   const BLOOD_ORDER = [
     'AcUr','CaT','CaIon','CT','HDL','LDL','Trig','Cr','CK','FA','Glic','HbA1c','TSH',
-    'PTH','K','Alb','T4L','TGO','TGP','Ur','B12','Ferritina','Transferrina','IST','TIBC','AcFol','Vit D','Hb','Ht','VCM','HCM','RDW','Leuco',
+    'PTH','K','Alb','T4L','TGO','TGP','Ur','B12','Ferro','PCR','Ferritina','Transferrina','IST','TIBC','AcFol','Vit D','Hb','Ht','VCM','HCM','RDW','Leuco',
     'Neut','Linf','Mono','Eos','Baso','Bast','Meta','Mielo','Promielo','GranImat','Blastos',
-    'Mieloblastos','Monoblastos','Promono','Prolinf','LinfAtip','Plasm','CélImat','CélAtip','Eritroblastos','Plaq','INR','TTPA'
+    'Mieloblastos','Monoblastos','Promono','Prolinf','LinfAtip','Plasm','CélImat','CélAtip','Eritroblastos','Plaq','Reticulócitos','INR','TTPA'
   ];
 
   const LEGACY_ANCHORS = [
@@ -235,7 +235,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     let raw = normalizeText(input);
 
     // Remove cabeçalhos repetidos, preservando o título na linha do valor de referência.
-    raw = raw.replace(/HOSPITAL S[ÃA]O PAULO[\s\S]*?(?=(?:^[^\n]{0,180}VALOR DE REFER[ÊE]NCIA|VALOR DE REFER[ÊE]NCIA|CARACTER[ÍI]STICAS DA PUN[ÇC][ÃA]O))/gim, '');
+    raw = raw.replace(/HOSPITAL S[ÃA]O PAULO[\s\S]*?(?=(?:^[^\n]{0,180}VALOR (?:DE )?REFER[ÊE]NCIA|VALOR (?:DE )?REFER[ÊE]NCIA|CARACTER[ÍI]STICAS DA PUN[ÇC][ÃA]O))/gim, '');
 
     const safeLines = [];
     for (const originalLine of raw.split('\n')) {
@@ -699,6 +699,39 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       generic:false,
       rawSpecific:true
     });
+  }
+
+
+  function reticFields(source) {
+    const lines = cleanBlock(source).split('\n');
+    function field(label, unit) {
+      const n = '([0-9]+(?:[.,][0-9]+)?)';
+      for (const line of lines) {
+        const m = line.match(new RegExp('^\\s*CONTAGEM\\s+'+label+'\\s*:?\\s*'+n+'\\s*'+unit,'i')) ||
+          line.match(new RegExp('^\\s*'+n+'\\s*(?:'+unit+'\\s*)?CONTAGEM\\s+'+label,'i')) ||
+          line.match(new RegExp('^\\s*'+n+'\\s+[0-9.,]+\\s*(?:a|-)\\s*[0-9.,]+\\s*(?:'+unit+'\\s*)?CONTAGEM\\s+'+label,'i'));
+        if (m) return {value:num(m[1]), line};
+      }
+      return null;
+    }
+    return {abs:field('ABSOLUTA','\\/[µμu]L'), rel:field('RELATIVA','%')};
+  }
+
+  function extractRetics(block) {
+    const sec = cleanBlock(block.text), {abs,rel} = reticFields(sec);
+    if (!abs || !rel || !Number.isInteger(abs.value) || abs.value<0 || rel.value<0 || rel.value>100) return null;
+    return makeResult('Reticulócitos', pt(abs.value,0)+' ('+pt(rel.value,4)+'%)',
+      genericAbnormal(abs.line,{numeric:abs.value}) || genericAbnormal(rel.line,{numeric:rel.value}),
+      {sourceName:block.name,sourceOverride:sec,rawSpecific:true});
+  }
+
+  function specificResultValue(sec, abbr) {
+    const units = {'FA':'U\\/L','Ferro':'[µμu]g\\/dL','PCR':'mg\\/L|mg\\/dL','TIBC':'[µμu]g\\/dL','AcFol':'ng\\/mL'};
+    if (abbr === 'IST') {
+      const m = sec.match(/(?:^|\n)\s*(?:[ÍI]NDICE\s*[:]?\s*([0-9]+(?:[.,][0-9]+)?)\s*%|([0-9]+(?:[.,][0-9]+)?)\s*[ÍI]NDICE\s*%|([0-9]+(?:[.,][0-9]+)?)\s+[0-9.,]+\s*(?:a|-)\s*[0-9.,]+\s*%?\s*[ÍI]NDICE\s*%)/i);
+      return m ? (m[1]||m[2]||m[3]) : null;
+    }
+    return units[abbr] ? resultNearMarker(sec,'(?:'+units[abbr]+')') : null;
   }
 
   function extractTSH(text) {
@@ -1174,7 +1207,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
 
   function assayBlocks(text) {
     const raw = normalizeText(text);
-    const rx = /VALOR DE REFER[ÊE]NCIA\s*/gi;
+    const rx = /VALOR\s+(?:DE\s+)?REFER[ÊE]NCIA[^\S\n]*/gi;
     const starts = [];
     let m;
     while ((m = rx.exec(raw)) !== null) {
@@ -1224,7 +1257,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       [/^POTASSIO$/, 'K'], [/^SODIO$/, 'Na'], [/^ALBUMINA$/, 'Alb'], [/TIROXINA LIVRE|T4 LIVRE/, 'T4L'],
       [/ASPARTATO AMINO TRANSFERASE|\b(?:TGO|AST)\b/, 'TGO'], [/ALANINA AMINO TRANSFERASE|\b(?:TGP|ALT)\b/, 'TGP'],
       [/GAMA GLUTAMIL TRANSFERASE|\bGGT\b/, 'GGT'], [/^FOSFORO$/, 'P'], [/^MAGNESIO$/, 'Mg'],
-      [/^UREIA$/, 'Ur'], [/VITAMINA B12/, 'B12'], [/^FERRITINA$/, 'Ferritina'], [/^TRANSFERRINA$/, 'Transferrina'],
+      [/^FERRO(?: SERICO)?$/, 'Ferro'], [/^PROTEINA C REATIVA|^PCR(?:\s|$)/, 'PCR'], [/^RETICULOCITOS$/, 'Reticulócitos'], [/^UREIA$/, 'Ur'], [/VITAMINA B12/, 'B12'], [/^FERRITINA$/, 'Ferritina'], [/^TRANSFERRINA$/, 'Transferrina'],
       [/INDICE DE SATURACAO DE TRANSFERRINA|SATURACAO DE TRANSFERRINA/, 'IST'], [/CAPACIDADE TOTAL DE LIGACAO DO FERRO|\bTIBC\b/, 'TIBC'], [/ACIDO FOLICO|^FOLATO$/, 'AcFol'], [/VITAMINA D.*25/, 'Vit D'],
       [/FATOR REUMATOIDE/, 'FR'], [/VELOCIDADE.*HEMOSSEDIMENT|HEMOSSEDIMENTACAO|\bVHS\b/, 'VHS'], [/ANTICORPOS ANTINUCLEARES|FATOR ANTINUCLEAR|\bFAN\b/, 'FAN'],
       [/TESTOSTERONA TOTAL/, 'TestoT'], [/TESTOSTERONA LIVRE/, 'TestoL'],
@@ -1957,9 +1990,13 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       const actual = vitaminDValue(safe);
       return actual !== null && actual === targetNum ? {ok:true,reason:''} : {ok:false,reason:'Resultado de vitamina D não confirmado no trecho-fonte.'};
     }
-    if (r.rawSpecific && ['FA','TIBC','AcFol'].includes(r.abbr)) {
-      const units = {'FA':'U\\/L','Vit D':'ng\\/mL','TIBC':'[µμu]g\\/dL','AcFol':'ng\\/mL'};
-      const value = resultNearMarker(safe, units[r.abbr]);
+    if (r.abbr === 'Reticulócitos') {
+      const {abs,rel}=reticFields(safe);
+      const expected=String(r.value).match(/^([0-9]+) \(([0-9.,]+)%\)$/);
+      return abs && rel && expected && abs.value===num(expected[1]) && rel.value===num(expected[2]) ? {ok:true,reason:''} : {ok:false,reason:'Contagens absoluta e relativa não confirmadas conjuntamente.'};
+    }
+    if (r.rawSpecific && ['FA','Ferro','PCR','IST','TIBC','AcFol'].includes(r.abbr)) {
+      const value = specificResultValue(safe, r.abbr);
       if (value !== null && num(value) === targetNum) return {ok:true,reason:''};
       return {ok:false,reason:'Resultado numérico não confirmado junto ao marcador RESULTADO.'};
     }
@@ -2197,9 +2234,10 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
           }
         }
         const cat = categoryForBlock(block);
-        const knownPanel = /SIFILIS|HEMOGRAMA\s+(?:COMPLETO|PARCIAL)|COLESTEROL TOTAL E FRACOES|PROTEINAS TOTAIS E FRACOES|BILIRRUBINAS TOTAIS E FRACOES|URINA TIPO I|RELACAO.*ALBUMINA.*CREATININA|PAINEL.*VIRAL/.test(bn) || ['csf','pleural','culture'].includes(cat);
+        const knownPanel = /^RETICULOCITOS$|SIFILIS|HEMOGRAMA\s+(?:COMPLETO|PARCIAL)|COLESTEROL TOTAL E FRACOES|PROTEINAS TOTAIS E FRACOES|BILIRRUBINAS TOTAIS E FRACOES|URINA TIPO I|RELACAO.*ALBUMINA.*CREATININA|PAINEL.*VIRAL/.test(bn) || ['csf','pleural','culture'].includes(cat);
+        const verifiedSpecific = ['FA','PCR','Ferro','IST'].includes(aliasForName(block.name)) && contexts.some(({r}) => r.abbr === aliasForName(block.name) && r.rawSpecific && r.secondCheck && !r.needsReview && num(specificResultValue(cleanBlock(block.text),r.abbr)) === firstNumericFromDisplay(r.value));
         const verifiedVitD = aliasForName(block.name) === 'Vit D' && contexts.some(({r}) => r.abbr === 'Vit D' && r.secondCheck && !r.needsReview && vitaminDValue(block.text) !== null && vitaminDValue(block.text) === num(r.value));
-        if (!knownPanel && !verifiedVitD) {
+        if (!knownPanel && !verifiedVitD && !verifiedSpecific) {
           const clean = auditSafeBlock(block.text);
           const resultLabels = (clean.match(/RESULTADO/gi) || []).length;
           const numericRows = clean.split('\n').filter(line => /^\s*-?[0-9]+(?:[.,][0-9]+)?\s+/.test(line) && /(mg\/dL|g\/dL|U\/L|mUI\/mL|ng\/mL|pg\/mL|mmol\/L|%|c[eé]lulas?\/|\/mm)/i.test(line)).length;
@@ -2291,12 +2329,12 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     assign(extractVitD(text));
     for (const block of assayBlocks(text)) {
       const abbr = aliasForName(block.name);
-      const units = {'FA':'U\\/L','Vit D':'ng\\/mL','TIBC':'[µμu]g\\/dL','AcFol':'ng\\/mL'};
-      if (!Object.prototype.hasOwnProperty.call(units,abbr)) continue;
+      if (abbr === 'Reticulócitos') { assign(extractRetics(block)); continue; }
+      if (!['FA','Ferro','PCR','IST','Vit D','TIBC','AcFol'].includes(abbr)) continue;
       const sec = cleanBlock(block.text);
-      const value = abbr === 'Vit D' ? vitaminDValue(sec) : resultNearMarker(sec, units[abbr]);
+      const value = abbr === 'Vit D' ? vitaminDValue(sec) : specificResultValue(sec, abbr);
       const result = makeRawNumericAssay(abbr, block.name, sec, value === null ? null : String(value));
-      if (result) { if (abbr === 'Vit D') {result.value=pt(num(value)); result.abnormal=num(value)<30||num(value)>60; result.fixedReferenceRule='Vit D < 30 ou > 60 ng/mL';} assign(result); }
+      if (result) { if (['Ferro','PCR','FA','IST'].includes(abbr)) result.value=pt(num(value),4)+(abbr==='IST'?'%':''); if (abbr === 'PCR') { const row=sec.split('\n').find(l=>/RESULTADO/i.test(l)&&/inferior\s*a/i.test(l)); const limit=row?.match(/inferior\s*a\s*([0-9.,]+)/i); if(limit) result.abnormal=num(value)>=num(limit[1]); } if (abbr === 'Vit D') {result.value=pt(num(value)); result.abnormal=num(value)<30||num(value)>60; result.fixedReferenceRule='Vit D < 30 ou > 60 ng/mL';} assign(result); }
     }
     Object.assign(found, extractHemogram(text));
     const standaloneTrig = extractTrigStandalone(text);
@@ -2313,7 +2351,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     const cultures = [];
 
     const blocks = assayBlocks(text).filter(block => !isCoagulationBlock(block));
-    const panelNames = /HEMOGRAMA\s+(?:COMPLETO|PARCIAL)|COLESTEROL TOTAL E FRACOES|URINA TIPO I/;
+    const panelNames = /^RETICULOCITOS$|HEMOGRAMA\s+(?:COMPLETO|PARCIAL)|COLESTEROL TOTAL E FRACOES|URINA TIPO I/;
     for (const block of blocks) {
       const bn = fold(block.name);
       if (panelNames.test(bn)) continue;
@@ -3024,6 +3062,27 @@ TESTE TREPONÊMICO CONFIRMATÓRIO - FTABS`);
     }
     const reversedHbs = compileReport('VALOR DE REFERÊNCIAHEPATITE B - ANTI-HBs\nSOROMaterial:\nSup 1000 Não Reagente: inferior a 10,0 UI/L\nRESULTADO UI/L');
     check('Anti-HBs limite antes do marcador', reversedHbs.serology.some(x=>x.abbr==='Anti-HBs' && x.value==='>1000' && x.abnormal && !x.needsReview));
+    const hspDec = compileReport(`FERRO VALOR REFERÊNCIA
+Material: SORO
+RESULTADO 78 µg/dL 33 a 193 µg/dL
+PROTEÍNA C REATIVA ULTRA SENSÍVEL - PCR VALOR DE REFERÊNCIA
+Material: SORO
+RESULTADO 5,40 mg/L Inferior a 5 mg/L
+COMENTÁRIOS
+Risco intermediário: 1 a 3 mg/L
+FOSFATASE ALCALINA - FAL VALOR DE REFERÊNCIA
+Material: SORO
+RESULTADO 77 U/L 35 a 104 U/L
+ÍNDICE DE SATURAÇÃO DE TRANSFERRINA VALOR DE REFERÊNCIA
+Material: SORO
+ÍNDICE 21,9 % 20 a 50%
+RETICULÓCITOS VALOR DE REFERÊNCIA
+Material: SANGUE TOTAL EDTA
+CONTAGEM RELATIVA 1,8 % 0,5 - 2,0 %
+CONTAGEM ABSOLUTA 71808 /µL 22.000 - 94.000 /µL`);
+    for(const [abbr,value] of [['Ferro','78'],['PCR','5,4'],['FA','77'],['IST','21,9%'],['Reticulócitos','71808 (1,8%)']]) check('HSP dezembro '+abbr,hspDec.blood.some(r=>r.abbr===abbr&&r.value===value&&!r.needsReview));
+    check('HSP dezembro sem pendências',hspDec.qa.reviewCount===0);
+    check('PCR acima da referência',hspDec.blood.some(r=>r.abbr==='PCR'&&r.abnormal));
     return { passed: total - failures.length, total, failures };
   }
 
