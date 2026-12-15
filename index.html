@@ -748,7 +748,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
 
   function specificResultValue(sec, abbr) {
     if (abbr === 'PCR') return pcrValue(sec);
-    const units = {'FA':'U\\/L','Ferro':'[µμu]g\\/dL','PCR':'mg\\/L|mg\\/dL','TIBC':'[µμu]g\\/dL','AcFol':'ng\\/mL'};
+    const units = {'ACTH':'pg\\/mL','Cortisol':'[µμu]g\\/dL','FA':'U\\/L','Ferro':'[µμu]g\\/dL','PCR':'mg\\/L|mg\\/dL','TIBC':'[µμu]g\\/dL','AcFol':'ng\\/mL'};
     if (abbr === 'IST') {
       const m = sec.match(/(?:^|\n)\s*(?:[ÍI]NDICE\s*[:]?\s*([0-9]+(?:[.,][0-9]+)?)\s*%|([0-9]+(?:[.,][0-9]+)?)\s*[ÍI]NDICE\s*%|([0-9]+(?:[.,][0-9]+)?)\s+[0-9.,]+\s*(?:a|-)\s*[0-9.,]+\s*%?\s*[ÍI]NDICE\s*%)/i);
       return m ? (m[1]||m[2]||m[3]) : null;
@@ -1276,7 +1276,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       [/COLESTEROL TOTAL E FRACOES/, null], [/^COLESTEROL TOTAL$/, 'CT'], [/^COLESTEROL HDL$/, 'HDL'], [/^COLESTEROL LDL$/, 'LDL'], [/^TRIGLICERIDES$/, 'Trig'],
       [/^CREATININA$/, 'Cr'], [/CREATINOFOSFOQUINASE|\bCK\b/, 'CK'], [/FOSFATASE ALCALINA|\bFAL\b/, 'FA'],
       [/GLICOSE DE JEJUM|^GLICOSE$/, 'Glic'], [/HEMOGLOBINA GLICADA|HBA1C/, 'HbA1c'],
-      [/HORMONIO TIREOESTIMULANTE|\bTSH\b/, 'TSH'], [/PARATORMONIO|\bPTH\b/, 'PTH'],
+      [/HORMONIO ADRENOCORTICOTROFICO|\bACTH\b/, 'ACTH'], [/^CORTISOL$/, 'Cortisol'], [/HORMONIO TIREOESTIMULANTE|\bTSH\b/, 'TSH'], [/PARATORMONIO|\bPTH\b/, 'PTH'],
       [/^POTASSIO$/, 'K'], [/^SODIO$/, 'Na'], [/^ALBUMINA$/, 'Alb'], [/TIROXINA LIVRE|T4 LIVRE/, 'T4L'],
       [/ASPARTATO AMINO TRANSFERASE|\b(?:TGO|AST)\b/, 'TGO'], [/ALANINA AMINO TRANSFERASE|\b(?:TGP|ALT)\b/, 'TGP'],
       [/GAMA GLUTAMIL TRANSFERASE|\bGGT\b/, 'GGT'], [/^FOSFORO$/, 'P'], [/^MAGNESIO$/, 'Mg'],
@@ -1766,7 +1766,25 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     return out;
   }
 
-  function cultureResult(block) {
+  function urineCultureFields(source) {
+    const b = cleanBlock(source).split(/COMENT[AÁ]RIOS?/i)[0];
+    const organism = b.match(/(?:^|\n)\s*RESULTADO\s+([A-Z][a-z]+(?:\s+[a-z][a-z-]+){1,2})(?=\s|$)/) ||
+      b.match(/(?:^|\n)\s*([A-Z][a-z]+(?:\s+[a-z][a-z-]+){1,2})\s*(?:Negativ[oa]\s*)?RESULTADO\b/);
+    const count = b.match(/CONTAGEM DE COL[ÔO]NIAS\s*([<>≤≥]?)\s*([\d.]+(?:,\d+)?)\s*UFC\s*\/\s*mL/i) ||
+      b.match(/([<>≤≥]?)\s*([\d.]+(?:,\d+)?)\s*(?:UFC\s*\/\s*mL\s*)?CONTAGEM DE COL[ÔO]NIAS/i);
+    if (!organism || !count) return null;
+    const drugs = [
+      ['Amicacina','AMICACINA'], ['Amoxicilina/Clavulanato (VO)','AMOX\\.?\\s*/\\s*AC\\.?\\s*CLAV\\.?\\s*\\(VO\\)'],
+      ['Amoxicilina/Clavulanato (IV)','AMOX\\.?\\s*/\\s*AC\\.?\\s*CLAV\\.?\\s*\\(IV\\)'],
+      ['Cefepime','CEFEPIME'], ['Ceftriaxona','CEFTRIAXONA'], ['Cefuroxima (VO)','CEFUROXIMA\\s*\\(VO\\)'],
+      ['Cefuroxima (IV)','CEFUROXIMA\\s*\\(IV\\)'], ['Ertapenem','ERTAPENEM'], ['Meropenem','MEROPENEM'],
+      ['Nitrofurantoína','NITROFURANTOINA'], ['Sulfametoxazol/Trimetoprim','SULFAMETOXAZOL\\s*/\\s*TRIMETOPRIM'],
+      ['Ciprofloxacina','CIPROFLOXACINA'], ['Fosfomicina (VO)','FOSFOMICINA\\s*\\(VO\\)']
+    ];
+    const f = fold(b), antibiogram = {S:[], I:[], R:[]};
+    const pattern = new RegExp('('+drugs.map(d=>d[1]).join('|')+')\\s*(?:[-.:]+\\s*)?(SENSIVEL\\s*,?\\s*(?:DOSE|AUMENTANDO)|RESISTENTE|INTERMEDIARIO)','g');
+    for (const m of f.matchAll(pattern)) {
+      const d = drugs.find(x=>new RegExp('^(?:'+x[1]+')
     const value = extractGenericValue(block.text);
     if (!value) return null;
     const n = fold(block.name);
@@ -2004,8 +2022,19 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       if (hasAssay && hasRelation && allValues) return {ok:true,reason:''};
       return { ok:false, reason:'A segunda checagem não confirmou simultaneamente o tempo do TTPA e a relação paciente/normal no trecho-fonte.' };
     }
+    if (r.structuredCulture) {
+      const p=urineCultureFields(safe);
+      return p && p.display===r.value && JSON.stringify(p.antibiogram)===JSON.stringify(r.antibiogram) ? {ok:true,reason:''} : {ok:false,reason:'Microrganismo, contagem ou antibiograma não confirmado.'};
+    }
     const lines = safe.split('\n').map(x => x.trim()).filter(Boolean);
     const keyword = sourceKeywordForResult(r);
+    if (r.hemogramDifferential) {
+      const m = String(r.value).match(/^([\d.,]+) \(([\d.,]+)%\)$/);
+      if (m) {
+        const vals = [...safe.matchAll(/[\d.]+(?:,\d+)?/g)].map(x=>num(x[0]));
+        return vals.includes(num(m[1])) && vals.includes(num(m[2])) ? {ok:true,reason:''} : {ok:false,reason:'Contagens diferencial absoluta e percentual não confirmadas.'};
+      }
+    }
     const targetNumMatch = String(r.value || '').match(/-?[0-9]+(?:[.,][0-9]+)?/);
     const targetNum = targetNumMatch ? num(targetNumMatch[0]) : null;
     const targetQual = targetNum === null ? fold(String(r.value || '').replace(/\s+/g,' ').trim()) : '';
@@ -2023,7 +2052,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
       const expected=String(r.value).match(/^([0-9]+) \(([0-9.,]+)%\)$/);
       return abs && rel && expected && abs.value===num(expected[1]) && rel.value===num(expected[2]) ? {ok:true,reason:''} : {ok:false,reason:'Contagens absoluta e relativa não confirmadas conjuntamente.'};
     }
-    if (r.rawSpecific && ['FA','Ferro','PCR','IST','TIBC','AcFol'].includes(r.abbr)) {
+    if (r.rawSpecific && ['FA','Ferro','PCR','IST','TIBC','AcFol','ACTH','Cortisol'].includes(r.abbr)) {
       const value = specificResultValue(safe, r.abbr);
       if (value !== null && num(value) === targetNum) return {ok:true,reason:''};
       return {ok:false,reason:'Resultado numérico não confirmado junto ao marcador RESULTADO.'};
@@ -2264,7 +2293,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
         const cat = categoryForBlock(block);
         const knownPanel = /^RETICULOCITOS$|SIFILIS|HEMOGRAMA\s+(?:COMPLETO|PARCIAL)|COLESTEROL TOTAL E FRACOES|PROTEINAS TOTAIS E FRACOES|BILIRRUBINAS TOTAIS E FRACOES|URINA TIPO I|RELACAO.*ALBUMINA.*CREATININA|PAINEL.*VIRAL/.test(bn) || ['csf','pleural','culture'].includes(cat);
         const verifiedPCR = aliasForName(block.name)==='PCR' && contexts.some(({r})=>r.abbr==='PCR' && r.secondCheck && !r.needsReview && pcrValue(block.text)!==null && num(pcrValue(block.text))===firstNumericFromDisplay(r.value));
-        const verifiedSpecific = ['FA','PCR','Ferro','IST'].includes(aliasForName(block.name)) && contexts.some(({r}) => r.abbr === aliasForName(block.name) && r.rawSpecific && r.secondCheck && !r.needsReview && num(specificResultValue(cleanBlock(block.text),r.abbr)) === firstNumericFromDisplay(r.value));
+        const verifiedSpecific = ['FA','PCR','Ferro','IST','ACTH','Cortisol'].includes(aliasForName(block.name)) && contexts.some(({r}) => r.abbr === aliasForName(block.name) && r.rawSpecific && r.secondCheck && !r.needsReview && num(specificResultValue(cleanBlock(block.text),r.abbr)) === firstNumericFromDisplay(r.value));
         const verifiedVitD = aliasForName(block.name) === 'Vit D' && contexts.some(({r}) => r.abbr === 'Vit D' && r.secondCheck && !r.needsReview && vitaminDValue(block.text) !== null && vitaminDValue(block.text) === num(r.value));
         if (!knownPanel && !verifiedVitD && !verifiedSpecific && !verifiedPCR) {
           const clean = auditSafeBlock(block.text);
@@ -2359,11 +2388,1599 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     for (const block of assayBlocks(text)) {
       const abbr = aliasForName(block.name);
       if (abbr === 'Reticulócitos') { assign(extractRetics(block)); continue; }
-      if (!['FA','Ferro','PCR','IST','Vit D','TIBC','AcFol'].includes(abbr)) continue;
+      if (!['FA','Ferro','PCR','IST','Vit D','TIBC','AcFol','ACTH','Cortisol'].includes(abbr)) continue;
       const sec = cleanBlock(block.text);
       const value = abbr === 'Vit D' ? vitaminDValue(sec) : specificResultValue(sec, abbr);
       const result = makeRawNumericAssay(abbr, block.name, sec, value === null ? null : String(value));
-      if (result) { if (['Ferro','PCR','FA','IST'].includes(abbr)) result.value=pt(num(value),4)+(abbr==='IST'?'%':''); if (abbr === 'PCR') { const row=sec.split('\n').find(l=>/RESULTADO/i.test(l)&&/inferior\s*a/i.test(l)); const limit=row?.match(/inferior\s*a\s*([0-9.,]+)/i); if(limit) result.abnormal=num(value)>=num(limit[1]); } if (abbr === 'Vit D') {result.value=pt(num(value)); result.abnormal=num(value)<30||num(value)>60; result.fixedReferenceRule='Vit D < 30 ou > 60 ng/mL';} assign(result); }
+      if (result) { if (['ACTH','Cortisol'].includes(abbr)) { result.value=pt(num(value),4); result.referenceUnavailable=true; } if (['Ferro','PCR','FA','IST'].includes(abbr)) result.value=pt(num(value),4)+(abbr==='IST'?'%':''); if (abbr === 'PCR') { const row=sec.split('\n').find(l=>/RESULTADO/i.test(l)&&/inferior\s*a/i.test(l)); const limit=row?.match(/inferior\s*a\s*([0-9.,]+)/i); if(limit) result.abnormal=num(value)>=num(limit[1]); } if (abbr === 'Vit D') {result.value=pt(num(value)); result.abnormal=num(value)<30||num(value)>60; result.fixedReferenceRule='Vit D < 30 ou > 60 ng/mL';} assign(result); }
+    }
+    Object.assign(found, extractHemogram(text));
+    const standaloneTrig = extractTrigStandalone(text);
+    if (!found.Trig && standaloneTrig) assign(standaloneTrig);
+
+    const blood = BLOOD_ORDER.filter(k => found[k]).map(k => found[k]);
+    const urine = { u1: extractUrine(text), assays: [] };
+    const micro = extractMicroalbumin(text);
+    if (micro) pushUnique(urine.assays, micro);
+    const gas = [];
+    const csf = extractCsfPuncture(text);
+    const pleural = [];
+    const serology = [];
+    const cultures = [];
+
+    const blocks = assayBlocks(text).filter(block => !isCoagulationBlock(block));
+    const panelNames = /^RETICULOCITOS$|HEMOGRAMA\s+(?:COMPLETO|PARCIAL)|COLESTEROL TOTAL E FRACOES|URINA TIPO I/;
+    for (const block of blocks) {
+      const bn = fold(block.name);
+      if (panelNames.test(bn)) continue;
+      if (/GASOMETRIA|GAS SANGUINE/.test(bn)) {
+        const g = parseGasometry(block);
+        if (g) g.results.forEach(r => { r.sourceName = block.name; });
+        if (g && !gas.some(x => x.label === g.label && x.results.map(tokenText).join('|') === g.results.map(tokenText).join('|'))) gas.push(g);
+        continue;
+      }
+
+      const blockCat = categoryForBlock(block);
+      if (blockCat === 'culture') {
+        pushUnique(cultures, cultureResult(block));
+        continue;
+      }
+      if (blockCat === 'csf') {
+        parseCsfBlock(block).forEach(r => { r.sourceName = block.name; pushUnique(csf, r); });
+        continue;
+      }
+      if (blockCat === 'pleural') {
+        const vals = parsePleuralBlock(block);
+        if (vals.length) vals.forEach(r => { r.sourceName = block.name; pushUnique(pleural, r); });
+        else { const g = parseGenericAssay(block); if (g) pushUnique(pleural, g); }
+        continue;
+      }
+
+      const racPanel = parseAlbuminCreatininePanel(block);
+      if (racPanel.length) {
+        racPanel.forEach(r => pushUnique(urine.assays, r));
+        continue;
+      }
+
+      if (/PROTEINAS TOTAIS E FRACOES/.test(bn)) {
+        parseProteinFractionsPanel(block).forEach(r => pushUnique(blood, r));
+        continue;
+      }
+
+      if (/BILIRRUBINAS TOTAIS E FRACOES/.test(bn)) {
+        parseBilirubinFractionsPanel(block).forEach(r => pushUnique(blood, r));
+        continue;
+      }
+
+      const syph = parseSyphilisBlock(block);
+      if (syph.length) {
+        syph.forEach(r => pushUnique(serology, r));
+        continue;
+      }
+
+      const viral = parseViralPanel(block);
+      if (viral.length >= 2 || /PAINEL.*VIRAL/.test(bn)) {
+        viral.forEach(r => pushUnique(serology, r));
+        continue;
+      }
+
+      const g = parseGenericAssay(block);
+      if (!g) continue;
+      if (g.category === 'urine') {
+        if (g.abbr === 'Microalb' && urine.assays.some(x => x.abbr === 'Microalb')) continue;
+        pushUnique(urine.assays, g);
+      } else if (g.category === 'serology') {
+        pushUnique(serology, g);
+      } else {
+        if (found[g.abbr]) continue;
+        pushUnique(blood, g);
+      }
+    }
+
+    const orderedSerology = orderSerology(serology);
+    const report = { date: compactDate(text) || compactDate(raw), blood, gas, urine, csf, pleural, serology: orderedSerology, cultures };
+    return auditReport(report, text, blocks, coagExpected);
+  }
+
+  function tokenText(r) {
+    if (r.abbr === 'Cr' && Number.isFinite(r.egfr)) return `Cr ${r.value} (CKD-EPI ${pt(r.egfr, 0)})`;
+    const value = ['VDRL','Treponêmico'].includes(r.abbr) ? String(r.value).replace(/\bN[ÃA]O REAGENTE\b/gi,'Não Reagente').replace(/^REAGENTE\b/i,'Reagente') : r.value;
+    return `${r.abbr} ${value}`;
+  }
+
+  function plainText(compiled, _internal = false) {
+    const lines = [];
+    const date = compiled.date || 'Data não identificada';
+    if (compiled.blood.length) lines.push(`${date}: ${compiled.blood.map(tokenText).join(' / ')}`);
+    else lines.push(`${date}:`);
+
+    for (const g of compiled.gas) lines.push(`${g.label}: ${g.results.map(tokenText).join(' / ')}`);
+
+    if (compiled.urine && compiled.urine.u1 && compiled.urine.u1.parsed) {
+      const u1 = compiled.urine.u1.abnormalItems.length
+        ? compiled.urine.u1.abnormalItems.map(x => `${x.label} ${x.value}${x.unit ? ` ${x.unit}` : ''}`).join(' / ')
+        : (compiled.urine.u1.canDeclareNormal ? 'Sem alterações' : 'Sem alterações nos itens classificáveis — REVISAR');
+      lines.push(`U1: ${u1}`);
+    }
+    if (compiled.urine && compiled.urine.assays.length) lines.push(`Urina: ${compiled.urine.assays.map(tokenText).join(' / ')}`);
+    if (compiled.csf && compiled.csf.length) lines.push(`Líquor: ${compiled.csf.map(tokenText).join(' / ')}`);
+    if (compiled.pleural && compiled.pleural.length) lines.push(`LiqPleural: ${compiled.pleural.map(tokenText).join(' / ')}`);
+    if (compiled.serology.length) lines.push(`Sorologias: ${compiled.serology.map((r,i) => (i ? (r.abbr === 'Treponêmico' && compiled.serology[i-1].abbr === 'VDRL' ? '; ' : ' / ') : '') + tokenText(r)).join('')}`);
+    if (compiled.cultures && compiled.cultures.length) for (const r of compiled.cultures) lines.push([tokenText(r),...antibiogramLines(r)].join('\n'));
+    return lines.join('\n\n');
+  }
+
+
+  function selfTest() {
+    const failures = [];
+    let total = 0;
+    function check(name, condition, detail='') {
+      total++;
+      if (!condition) failures.push(`${name}${detail ? ` — ${detail}` : ''}`);
+    }
+
+    const collision = compileReport(`VALOR DE REFERÊNCIARELAÇÃO ALBUMINA/CREATININA URINÁRIA\nURINAMaterial:\n45 Inferior a 30 mg/g\nRESULTADO mg/g\nColeta:11/08/2026 08:00\nVALOR DE REFERÊNCIAINTERLEUCINA 6\nSOROMaterial:\n3,2 0,0 - 5,0 pg/mL\nRESULTADO pg/mL\nColeta:11/08/2026 08:00`);
+    check('Não confundir RAC com creatinina sérica', !collision.blood.some(x => x.abbr === 'Cr'));
+    check('Não confundir RAC com albumina sérica', !collision.blood.some(x => x.abbr === 'Alb'));
+    check('Preservar exame desconhecido', collision.blood.some(x => fold(x.abbr) === 'INTERLEUCINA 6' && num(x.value) === 3.2));
+    check('Classificar RAC em urina', collision.urine.assays.some(x => x.abbr === 'RAC' && num(x.value) === 45));
+
+    const racPanel = compileReport(`VALOR DE REFERÊNCIARELAÇÃO ALBUMINA/CREATININA
+URINA ISOLADAMaterial:
+Metodo: TURBIDIMÉTRICO
+Não aplicávelMICROALBUMINÚRIA mg/L2.50
+Metodo: CINÉTICO COLORIMÉTRICO
+0,52 Não aplicávelCREATININA g/L
+Metodo: CALCULADO
+Inferior a 30 mg/g creatininaRELAÇÃO ALBUMINA/CREATININA mg/g de creatinina4.81
+Coleta:22/05/2026 09:14`);
+    check('Painel RAC discrimina Microalbuminúria', racPanel.urine.assays.some(x => x.abbr === 'Microalb' && Math.abs(num(x.value)-2.5) < 1e-9));
+    check('Painel RAC discrimina creatinina urinária', racPanel.urine.assays.some(x => x.abbr === 'CrUr' && Math.abs(num(x.value)-0.52) < 1e-9));
+    check('Painel RAC discrimina relação como RAC', racPanel.urine.assays.some(x => x.abbr === 'RAC' && Math.abs(num(x.value)-4.81) < 1e-9));
+    check('Painel RAC não gera creatinina sérica', !racPanel.blood.some(x => x.abbr === 'Cr'));
+
+    const vitdFixed = compileReport(`VALOR DE REFERÊNCIAVITAMINA D - 25 HIDROXI
+SOROMaterial:
+22,0 População saudável (até 60 anos): acima de 20,0 ng/mL
+Grupos de risco: 30,0 a 60,0 ng/mL
+Risco de toxicidade e hipercalcemia: acima de 100,0 ng/mL
+RESULTADO ng/mL
+Coleta:22/05/2026 09:14`);
+    const vd = vitdFixed.blood.find(x => x.abbr === 'Vit D');
+    check('Vitamina D abaixo de 30 fica vermelha', !!vd && vd.abnormal && !vd.needsReview);
+
+    const vitd30 = compileReport(`VALOR DE REFERÊNCIAVITAMINA D - 25 HIDROXI
+SOROMaterial:
+30,0 Grupos de risco: 30,0 a 60,0 ng/mL
+RESULTADO ng/mL
+Coleta:22/05/2026 09:14`).blood.find(x => x.abbr === 'Vit D');
+    check('Vitamina D igual a 30 não fica vermelha', !!vitd30 && !vitd30.abnormal && !vitd30.needsReview);
+
+    const vitd60 = compileReport(`VALOR DE REFERÊNCIAVITAMINA D - 25 HIDROXI
+SOROMaterial:
+60,0 Grupos de risco: 30,0 a 60,0 ng/mL
+RESULTADO ng/mL
+Coleta:22/05/2026 09:14`).blood.find(x => x.abbr === 'Vit D');
+    check('Vitamina D igual a 60 não fica vermelha', !!vitd60 && !vitd60.abnormal && !vitd60.needsReview);
+
+    const vitdHigh = compileReport(`VALOR DE REFERÊNCIAVITAMINA D - 25 HIDROXI
+SOROMaterial:
+60,1 Grupos de risco: 30,0 a 60,0 ng/mL
+RESULTADO ng/mL
+Coleta:22/05/2026 09:14`).blood.find(x => x.abbr === 'Vit D');
+    check('Vitamina D acima de 60 fica vermelha', !!vitdHigh && vitdHigh.abnormal && !vitdHigh.needsReview);
+
+    const u1Dism = compileReport(`VALOR DE REFERÊNCIAURINA TIPO I
+URINAMaterial:
+5,0 5,0 a 8,0pH
+1020 1005 a 1045DENSIDADE
+AusenteGLICOSE g/L0.00
+Inferior a 0,15 g/LPROTEÍNAS g/LInf 0.15
+AusentesBILIRRUBINAS Ausente
+AusentesCORPOS CETÔNICOS Ausente
+0,05 Inferior a 0,1 mg/dLUROBILINOGÊNIO mg/dL
+AusenteHEMOGLOBINA Ausente
+NegativoNITRITO Negativo
+Até 10.000/mLLEUCÓCITOS /mL1000
+Até 10.000/mLERITRÓCITOS /mL1000
+AusenteMUCO Ausente
+NegativoDISMORFISMO ERITROCITÁRIO Não realizado
+Coleta:22/05/2026 09:14`);
+    check('Dismorfismo não realizado não gera pendência', !u1Dism.qa?.reviews.some(x => /Dismorfismo/i.test(x.label + ' ' + x.reasons.join(' '))));
+
+    const u1DismAltered = compileReport(`VALOR DE REFERÊNCIAURINA TIPO I
+URINAMaterial:
+5,0 5,0 a 8,0pH
+1020 1005 a 1045DENSIDADE
+AusenteGLICOSE g/L0.00
+Inferior a 0,15 g/LPROTEÍNAS g/LInf 0.15
+AusentesBILIRRUBINAS Ausente
+AusentesCORPOS CETÔNICOS Ausente
+0,05 Inferior a 0,1 mg/dLUROBILINOGÊNIO mg/dL
+AusenteHEMOGLOBINA Ausente
+NegativoNITRITO Negativo
+Até 10.000/mLLEUCÓCITOS /mL1000
+Até 10.000/mLERITRÓCITOS /mL1000
+AusenteMUCO Ausente
+NegativoDISMORFISMO ERITROCITÁRIO Positivo
+Coleta:22/05/2026 09:14`);
+    check('Dismorfismo alterado é mostrado na U1', u1DismAltered.urine.u1.abnormalItems.some(x => /Dismorfismo/i.test(x.label) && /Positivo/i.test(x.value)));
+
+    const gas = compileReport(`VALOR DE REFERÊNCIAGASOMETRIA ARTERIAL\nSANGUE ARTERIALMaterial:\n7,20 7,35 - 7,45 pH\n48 35 - 45 PCO2\n90 80 - 100 PO2\n18 22 - 26 HCO3\n3,1 0,5 - 2,0 LACTATO\n97 95 - 99 SpO2\n-5 -2 - 2 BASE EXCESS\nColeta:11/08/2026 08:00`);
+    const gv = gas.gas[0]?.results || [];
+    const expectedGas = [['pH',7.2],['PCO2',48],['PO2',90],['BIC',18],['Lact',3.1],['SpO2',97],['BE',-5]];
+    check('Gasometria arterial identificada', gas.gas[0]?.label === 'GasoArt');
+    check('Gasometria sem deslocamento de campos', expectedGas.every(([a,v]) => gv.some(x => x.abbr === a && Math.abs(num(x.value)-v) < 1e-9)));
+
+    const testo = compileReport(`VALOR DE REFERÊNCIATESTOSTERONA TOTAL\nSOROMaterial:\n280 Masculino: 249 - 836 ng/dL\nFeminino: 8 - 48 ng/dL\nRESULTADO ng/dL\nColeta:11/08/2026 08:00`);
+    const tr = testo.blood.find(x => x.abbr === 'TestoT');
+    check('Referência contextual ambígua não é escolhida', !!tr && tr.needsReview && tr.referenceState === 'ambiguous' && !tr.abnormal);
+
+    const csf = compileReport(`CARACTERÍSTICAS DA PUNÇÃO\nLÍQUORMaterial:\nNÍVEL DA PUNÇÃO Não Informado\n14,00PRESSÃO INICIAL cm/H2O\nVALOR DE REFERÊNCIABIOQUÍMICA DE LÍQUOR\nLÍQUORMaterial:\n31 Ventricular: 0 a 15 mg/dL\nCisternal: 15 a 30 mg/dL\nLombar: 25 a 45 mg/dL\nPROTEÍNA mg/dL\nColeta:07/08/2026 11:30`);
+    const pr = csf.csf.find(x => x.abbr === 'Prot');
+    check('Proteína do líquor com local não informado exige revisão', !!pr && pr.needsReview && pr.referenceState === 'ambiguous');
+
+    const cult = compileReport(`VALOR DE REFERÊNCIAUROCULTURA\nURINAMaterial:\nNegativaRESULTADO POSITIVO\nColeta:11/08/2026 08:00`);
+    check('Cultura positiva destacada contra referência negativa', cult.cultures.some(x => x.abnormal && /POSITIVO/i.test(x.value)));
+
+    const privacy = compileReport(`HOSPITAL SÃO PAULO\nSr (a):\nPACIENTE TESTE DA SILVA\nDt. Nasc.:\n01/01/1940, 86 ANOS\nDr (a):\nMEDICO TESTE-123456 CRM-SP\nVALOR DE REFERÊNCIAUREIA\nSOROMaterial:\n60 17 a 48 mg/dLRESULTADO mg/dL\nColeta:11/08/2026 08:00`);
+    const trace = resultContexts(privacy).map(x => x.r.sourceSnippet || '').join(' ');
+    check('Desidentificação da saída', !/PACIENTE TESTE|MEDICO TESTE|CRM-SP/i.test(plainText(privacy)));
+    check('Desidentificação dos trechos de auditoria', !/PACIENTE TESTE|MEDICO TESTE|CRM-SP/i.test(trace));
+    check('Controle de privacidade aprovado', privacy.qa?.piiClear === true);
+
+    const missing = compileReport(`VALOR DE REFERÊNCIAEXAME ESOTÉRICO XYZ\nSOROMaterial:\nResultado abaixo do limite técnico; vide comentário.\nColeta:11/08/2026 08:00`);
+    check('Bloco não interpretado não desaparece silenciosamente', missing.qa?.reviews.some(x => /Bloco não compilado/i.test(x.label)));
+
+    const caion = compileReport(`VALOR DE REFERÊNCIACÁLCIO IONIZADO
+COLORIMÉTRICOMétodo:
+SOROMaterial:
+1,22 1,12 a 1,32 mmol/LRESULTADO mmol/L
+Coleta:11/08/2026 08:00`);
+    const cir = caion.blood.find(x => x.abbr === 'CaIon');
+    check('Cálcio ionizado vira CaIon', !!cir && Math.abs(num(cir.value)-1.22) < 1e-9);
+    check('Cálcio ionizado dentro da referência não gera pendência', !!cir && !cir.needsReview && cir.referenceState === 'normal');
+
+    const lip = compileReport(`VALOR DE REFERÊNCIACOLESTEROL TOTAL E FRAÇÕES
+SOROMaterial:
+Desejável: inferior a 190 mg/dL
+COLESTEROL TOTAL mg/dL170
+Desejável: superior a 45 mg/dL
+COLESTEROL HDL mg/dL39
+Baixo: inferior a 130 mg/dL
+Intermediário: inferior a 100 mg/dL
+Alto: inferior a 70 mg/dL
+Muito alto: inferior a 50 mg/dL
+COLESTEROL LDL mg/dL51
+Com jejum: inferior a 150 mg/dL
+TRIGLICÉRIDES mg/dL100
+Coleta:11/08/2026 08:00`);
+    const hdlr = lip.blood.find(x => x.abbr === 'HDL'), ldlr = lip.blood.find(x => x.abbr === 'LDL');
+    check('HDL abaixo de 40 é destacado pela regra fixa', !!hdlr && hdlr.abnormal && !hdlr.needsReview);
+    check('LDL acima de 50 é destacado pela regra fixa', !!ldlr && ldlr.abnormal && !ldlr.needsReview);
+
+    const sif = compileReport(`VALOR DE REFERÊNCIASÍFILIS - TESTE TREPONÊMICO
+SOROMaterial:
+Não reagenteRESULTADO NÃO REAGENTE
+Coleta:11/08/2026 08:00
+VALOR DE REFERÊNCIAVDRL
+REAÇÃO DE FLOCULAÇÃOMétodo:
+SOROMaterial:
+Não reagenteRESULTADO NÃO REAGENTE
+Coleta:11/08/2026 08:00`);
+    const sidx = sif.serology.findIndex(x => x.abbr === 'Treponêmico');
+    const vidx = sif.serology.findIndex(x => x.abbr === 'VDRL');
+    check('Teste treponêmico de sífilis recebe nome padronizado', sidx >= 0);
+    check('VDRL sérico recebe nome VDRL', vidx >= 0);
+    check('Testes de sífilis ficam juntos e em ordem', sidx >= 0 && sidx === vidx + 1);
+
+    const sifBody = compileReport(`VALOR DE REFERÊNCIASÍFILIS
+QUIMIOLUMINESCÊNCIAMétodo:
+SOROMaterial:
+Não reagente: índice inferior a 1,0
+TESTE TREPONÊMICO
+RESULTADO NÃO REAGENTE
+Coleta:11/08/2026 08:00
+VALOR DE REFERÊNCIASÍFILIS - VDRL
+REAÇÃO DE FLOCULAÇÃOMétodo:
+SOROMaterial:
+Não reagente
+RESULTADO NÃO REAGENTE
+Coleta:11/08/2026 08:00`);
+    const sbt = sifBody.serology.find(x => x.abbr === 'Treponêmico');
+    const sbv = sifBody.serology.find(x => x.abbr === 'VDRL');
+    check('Sífilis com título genérico usa conteúdo do bloco para reconhecer treponêmico', !!sbt && /NAO REAGENTE/.test(fold(sbt.value)));
+    check('VDRL com título composto é separado', !!sbv && /NAO REAGENTE/.test(fold(sbv.value)));
+    check('Sífilis treponêmico claro não gera pendência', !!sbt && !sbt.needsReview);
+    check('Sífilis VDRL claro não gera pendência', !!sbv && !sbv.needsReview);
+    const sbti = sifBody.serology.findIndex(x => x.abbr === 'Treponêmico');
+    const sbvi = sifBody.serology.findIndex(x => x.abbr === 'VDRL');
+    check('Sífilis permanece agrupada após parser específico', sbti >= 0 && sbti === sbvi + 1);
+
+    const sifPositive = compileReport(`VALOR DE REFERÊNCIASÍFILIS - TESTE TREPONÊMICO
+SOROMaterial:
+Não reagenteRESULTADO NÃO REAGENTE
+Coleta:11/08/2026 08:00
+VALOR DE REFERÊNCIAVDRL
+SOROMaterial:
+Não reagenteRESULTADO REAGENTE
+TÍTULO: 1:8
+Coleta:11/08/2026 08:00`);
+    const spv = sifPositive.serology.find(x => x.abbr === 'VDRL');
+    check('VDRL não confunde referência negativa com resultado reagente', !!spv && /^REAGENTE/i.test(spv.value));
+    check('VDRL reagente preserva título quando impresso', !!spv && /1:8/.test(spv.value));
+    check('VDRL reagente é marcado como alterado contra referência não reagente', !!spv && spv.abnormal);
+
+    const sifCombinedHsp = compileReport(`VALOR DE REFERÊNCIAREAÇÃO SOROLÓGICA PARA SÍFILIS
+SOROMaterial:
+TESTE NÃO TREPONÊMICO - VDRL
+Metodo: REAÇÃO DE FLOCULAÇÃO
+Não reagenteRESULTADO NÃO REAGENTE
+TÍTULO NÃO REAGENTE
+TESTE TREPONÊMICO
+Metodo: ELETROQUIMIOLUMINESCÊNCIA (ECLIA)
+Não reagenteRESULTADO NÃO REAGENTE
+0,077ICO
+TESTE TREPONÊMICO CONFIRMATÓRIO - FTABS
+Metodo: IMUNOFLUORESCÊNCIA INDIRETA
+Teste realizado quando houver discordancia entre os resultados acima.
+Coleta:06/04/2026 11:48
+VALOR DE REFERÊNCIAHEPATITE B - ANTI-HBs
+Metodo: ELETROQUIMIOLUMINESCÊNCIA (ECLIA)
+SOROMaterial:
+76,52 Não Reagente: inferior a 10,0 UI/L
+Obs.: valores iguais ou superiores a 10,0 UI/L indicam proteção contra a infecção.
+RESULTADO UI/L
+Coleta:06/04/2026 11:48`);
+    const schT = sifCombinedHsp.serology.find(x => x.abbr === 'Treponêmico');
+    const schV = sifCombinedHsp.serology.find(x => x.abbr === 'VDRL');
+    const schHbs = sifCombinedHsp.serology.find(x => x.abbr === 'Anti-HBs');
+    check('Bloco único HSP de sífilis extrai teste treponêmico', !!schT && /NAO REAGENTE/.test(fold(schT.value)));
+    check('Bloco único HSP de sífilis extrai VDRL separadamente', !!schV && /NAO REAGENTE/.test(fold(schV.value)));
+    check('Bloco único HSP mantém sífilis treponêmico e VDRL juntos', sifCombinedHsp.serology.findIndex(x=>x.abbr==='Treponêmico') === sifCombinedHsp.serology.findIndex(x=>x.abbr==='VDRL') + 1);
+    check('Anti-HBs numérico antes da referência preserva 76,52', !!schHbs && schHbs.value === '76,52');
+
+
+    const hemogramAdvanced = compileReport(`VALOR DE REFERÊNCIAHEMOGRAMA COMPLETO
+SANGUE TOTAL EDTAMaterial:
+4,31 3,83 - 4,99 milhões/μLERITRÓCITOS milhões/μL
+12,0 11,7 - 14,9 g/dLHEMOGLOBINA g/dL
+38,1 35,1 - 44,1 %HEMATÓCRITO %
+88,3 83,1 - 96,8 fLVCM (VOLUME MÉDIO) fL
+15,8 11,4 - 15,6 %RDW (VARIAÇÃO DE VOLUME) %
+27,8 27,7 – 32,7 pgHCM (HEMOGLOBINA MÉDIA) pg
+6200 3.470 - 8.290 /μLLEUCÓCITOS /μL
+CONTAGEM DIFERENCIAL
+70,8 1.526 - 5.020 /μLNEUTRÓFILOS 4.389,6% /μL
+19,8 1.097 - 2.980 /μLLINFÓCITOS 1.227,6% /μL
+15,0 220 - 650 /μLMONÓCITOS 930,0% /μL
+2,2 20 - 340 /μLEOSINÓFILOS 136,4% /μL
+0,3 10 - 80 /μLBASÓFILOS 18,6% /μL
+2,0 0 - 0 /μLBASTONETES 120,0% /μL
+1,0 0 - 0 /μLMETAMIELÓCITOS 60,0% /μL
+0,0 0 - 0 /μLMIELÓCITOS 0,0% /μL
+0,0 0 - 0 /μLBLASTOS 0,0% /μL
+194 163 - 343 mil/μLPLAQUETAS mil/μL
+Coleta:06/04/2026 11:48`);
+    check('Hemograma sempre inclui VCM', hemogramAdvanced.blood.some(x => x.abbr === 'VCM' && x.value === '88,3'));
+    check('Hemograma sempre inclui HCM', hemogramAdvanced.blood.some(x => x.abbr === 'HCM' && x.value === '27,8'));
+    check('Hemograma sempre inclui RDW e respeita referência', hemogramAdvanced.blood.some(x => x.abbr === 'RDW' && x.value === '15,8' && x.abnormal));
+    check('Diferencial leucocitário normal permanece oculto', !hemogramAdvanced.blood.some(x => ['Neut','Linf','Eos','Baso'].includes(x.abbr)));
+    check('Diferencial leucocitário alterado é exibido', hemogramAdvanced.blood.some(x => x.abbr === 'Mono' && x.abnormal && /930/.test(x.value)));
+    check('Bastonetes detectados são sempre exibidos', hemogramAdvanced.blood.some(x => x.abbr === 'Bast' && /120/.test(x.value)));
+    check('Metamielócitos não são confundidos com mielócitos', hemogramAdvanced.blood.some(x => x.abbr === 'Meta') && !hemogramAdvanced.blood.some(x => x.abbr === 'Mielo'));
+    check('Blastos zero não são exibidos', !hemogramAdvanced.blood.some(x => x.abbr === 'Blastos'));
+
+    const partialHemogramText = `VALOR DE REFERÊNCIA
+HEMOGRAMA PARCIAL
+SANGUE TOTAL EDTA
+Material:
+10,2 11,7 - 14,9 g/dL
+HEMOGLOBINA g/dL
+31,4 35,1 - 44,1 %
+HEMATÓCRITO %
+81,6 83,1 - 96,8 fL
+VCM (VOLUME MÉDIO) fL
+15,6 11,4 - 15,6 %
+RDW (VARIAÇÃO DE VOLUME) %
+26,5 27,7 - 32,7 pg
+HCM (HEMOGLOBINA MÉDIA) pg
+0
+ERITROBLASTOS em 100 leucócitos
+6550 3.470 - 8.290 /µL
+LEUCÓCITOS (*) /µL
+148 163 - 343 mil/µL
+PLAQUETAS mil/µL mil/µL
+Coleta:20/10/2026 05:21`;
+    const partialHemogram = compileReport(partialHemogramText);
+    const partialExpected = { Hb:'10,2', Ht:'31,4', VCM:'81,6', HCM:'26,5', RDW:'15,6', Leuco:'6550', Plaq:'148 mil' };
+    check('Hemograma parcial compila os sete campos disponíveis', Object.entries(partialExpected).every(([abbr,value]) => partialHemogram.blood.some(r => r.abbr === abbr && r.value === value)));
+    check('Hemograma parcial não inventa diferencial nem blastos', partialHemogram.blood.length === 7);
+    check('Hemograma parcial mantém alterações conforme o laudo', ['Hb','Ht','VCM','HCM','Plaq'].every(abbr => partialHemogram.blood.some(r => r.abbr === abbr && r.abnormal)) && ['RDW','Leuco'].every(abbr => partialHemogram.blood.some(r => r.abbr === abbr && !r.abnormal)));
+    check('Hemograma parcial preserva rastreabilidade e reconciliação', partialHemogram.qa.reviewCount === 0 && partialHemogram.qa.accountedBlocks === partialHemogram.qa.blockCount && partialHemogram.blood.every(r => r.sourceName === 'HEMOGRAMA PARCIAL' && r.secondCheck));
+    const completeSameLayout = compileReport(partialHemogramText.replace('HEMOGRAMA PARCIAL', 'HEMOGRAMA COMPLETO'));
+    check('Hemograma completo mantém leitura no mesmo layout', Object.entries(partialExpected).every(([abbr,value]) => completeSameLayout.blood.some(r => r.abbr === abbr && r.value === value)) && completeSameLayout.blood.length === 7);
+    const partialConventional = compileReport(`HEMOGRAMA PARCIAL VALOR DE REFERÊNCIA
+Material: SANGUE TOTAL EDTA
+HEMOGLOBINA 10,2 g/dL 11,7 - 14,9 g/dL
+HEMATÓCRITO 31,4 % 35,1 - 44,1 %
+VCM (VOLUME MÉDIO) 81,6 fL 83,1 - 96,8 fL
+HCM (HEMOGLOBINA MÉDIA) 26,5 pg 27,7 - 32,7 pg
+RDW (VARIAÇÃO DE VOLUME) 15,6 % 11,4 - 15,6 %
+LEUCÓCITOS (*) 6550 /µL 3.470 - 8.290 /µL
+PLAQUETAS mil/µL 148 mil/µL 163 - 343 mil/µL
+ERITROBLASTOS 0 em 100 leucócitos`);
+    check('Hemograma parcial também aceita tabela na ordem visual', Object.entries(partialExpected).every(([abbr,value]) => partialConventional.blood.some(r => r.abbr === abbr && r.value === value)) && partialConventional.blood.length === 7 && partialConventional.qa.reviewCount === 0);
+    const sparsePartial = compileReport(`HEMOGRAMA PARCIAL VALOR DE REFERÊNCIA
+HEMOGLOBINA 10,2 g/dL 11,7 - 14,9 g/dL
+PLAQUETAS 148 mil/µL 163 - 343 mil/µL
+UREIA VALOR DE REFERÊNCIA
+Material: SORO
+RESULTADO 43 mg/dL 17 a 48 mg/dL`);
+    check('Hemograma parcial aceita campos ausentes e respeita limite do bloco', sparsePartial.blood.filter(r => r.sourceName === 'HEMOGRAMA PARCIAL').map(r => r.abbr).sort().join(',') === 'Hb,Plaq');
+    const partialWithErythroblasts = compileReport(partialHemogramText.replace('0\nERITROBLASTOS', '2\nERITROBLASTOS'));
+    check('Eritroblastos positivos não são duplicados como blastos', partialWithErythroblasts.blood.some(r => r.abbr === 'Eritroblastos' && r.value === '2') && !partialWithErythroblasts.blood.some(r => r.abbr === 'Blastos'));
+
+    const hemogramShiftPositive = compileReport(`VALOR DE REFERÊNCIAHEMOGRAMA COMPLETO
+SANGUE TOTAL EDTAMaterial:
+6200 3.470 - 8.290 /μLLEUCÓCITOS /μL
+CONTAGEM DIFERENCIAL
+1,0 0 - 0 /μLMETAMIELÓCITOS 60,0% /μL
+0,5 0 - 0 /μLMIELÓCITOS 30,0% /μL
+0,2 0 - 0 /μLBLASTOS 12,0% /μL
+194 163 - 343 mil/μLPLAQUETAS mil/μL
+Coleta:06/04/2026 11:48`);
+    check('Mielócitos detectados são exibidos separadamente', hemogramShiftPositive.blood.some(x => x.abbr === 'Mielo' && /30/.test(x.value)));
+    check('Metamielócitos permanecem distintos de mielócitos', hemogramShiftPositive.blood.some(x => x.abbr === 'Meta' && /60/.test(x.value)));
+    check('Blastos detectados são sempre exibidos', hemogramShiftPositive.blood.some(x => x.abbr === 'Blastos' && /12/.test(x.value)));
+
+    const coagHsp = compileReport(`TEMPO DE PROTROMBINA - TP VALOR DE REFERÊNCIA
+Método: COAGULOMÉTRICO
+Material: PLASMA CITRATADO
+TEMPO (seg) 14,5 seg
+87 ATIVIDADE (%) % Superior a 70 %
+1,10 R.N.I. 0,80 a 1,20
+Liberado eletronicamente: PROFISSIONAL TESTE CRBM 0000 18/08/2026 14:26:22 Coleta:18/08/2026 13:57
+TEMPO DE TROMBOPLASTINA PARCIAL ATIVADO - TTPA VALOR DE REFERÊNCIA
+Método: COAGULOMÉTRICO
+Material: PLASMA CITRATADO
+TEMPO (seg) 33,6 seg
+1,00 R (relação P/N) 0,80 a 1,20
+Liberado eletronicamente: PROFISSIONAL TESTE CRBM 0000 18/08/2026 14:26:23 Coleta:18/08/2026 13:57`);
+    check('Coagulograma HSP compila INR', coagHsp.blood.some(x => x.abbr === 'INR' && x.value === '1,10'));
+    check('Coagulograma HSP compila TTPA', coagHsp.blood.some(x => x.abbr === 'TTPA' && x.value === '33,6s (1,00)'));
+    check('Coagulograma HSP não gera pendência', !coagHsp.qa?.reviews.some(x => /PROTROMB|TROMBOPLAST|TTPA|INR|R\.N\.I/i.test(x.label + ' ' + x.reasons.join(' '))));
+
+    const coagOneLine = compileReport(`HOSPITAL SÃO PAULO Sr (a): PACIENTE TESTE Dt. Nasc.: 01/01/1940 TEMPO DE PROTROMBINA - TP VALOR DE REFERÊNCIA Método: COAGULOMÉTRICO Material: PLASMA CITRATADO TEMPO (seg) 14,5 seg ATIVIDADE (%) 87 % Superior a 70 % R.N.I. 1,10 0,80 a 1,20 Liberado eletronicamente: PROFISSIONAL TESTE CRBM 0000 Coleta:18/08/2026 13:57 Hash: ABC TEMPO DE TROMBOPLASTINA PARCIAL ATIVADO - TTPA VALOR DE REFERÊNCIA Método: COAGULOMÉTRICO Material: PLASMA CITRATADO TEMPO (seg) 33,6 seg R (relação P/N) 1,00 0,80 a 1,20 Liberado eletronicamente: PROFISSIONAL TESTE CRBM 0000 Coleta:18/08/2026 13:57`);
+    check('Coagulograma em linha única preserva INR', coagOneLine.blood.some(x => x.abbr === 'INR' && x.value === '1,10'));
+    check('Coagulograma em linha única preserva TTPA', coagOneLine.blood.some(x => x.abbr === 'TTPA' && x.value === '33,6s (1,00)'));
+    check('Coagulograma em linha única não gera pendência', !coagOneLine.qa?.reviews.some(x => /PROTROMB|TROMBOPLAST|TTPA|INR|R\.N\.I/i.test(x.label + ' ' + x.reasons.join(' '))));
+
+
+    const coagVertical = compileReport(`TEMPO DE PROTROMBINA - TP VALOR DE REFERÊNCIA
+Método: COAGULOMÉTRICO
+Material: PLASMA CITRATADO
+R.N.I.
+1,10
+0,80 a 1,20
+Liberado eletronicamente: TESTE
+TEMPO DE TROMBOPLASTINA PARCIAL ATIVADO - TTPA VALOR DE REFERÊNCIA
+Método: COAGULOMÉTRICO
+Material: PLASMA CITRATADO
+TEMPO (seg)
+33,6 seg
+R (relação P/N)
+1,00
+0,80 a 1,20
+Liberado eletronicamente: TESTE
+Coleta:18/08/2026 13:57`);
+    check('TTPA vertical compila tempo e relação', coagVertical.blood.some(x => x.abbr === 'TTPA' && x.value === '33,6s (1,00)'));
+    check('TTPA vertical sem pendência', !coagVertical.qa?.reviews.some(x => /TTPA|TROMBOPLAST/i.test(x.label + ' ' + x.reasons.join(' '))));
+
+    const coagInterleaved = compileReport(`TEMPO DE TROMBOPLASTINA PARCIAL ATIVADO - TTPA VALOR DE REFERÊNCIA
+Método: COAGULOMÉTRICO
+Material: PLASMA CITRATADO
+TEMPO (seg)
+33,6 seg
+R (relação P/N) 1,00 0,80 a 1,20
+Coleta:18/08/2026 13:57`);
+    check('TTPA intercalado compila', coagInterleaved.blood.some(x => x.abbr === 'TTPA' && x.value === '33,6s (1,00)'));
+
+    const coagPureColumns = compileReport(`TEMPO DE TROMBOPLASTINA PARCIAL ATIVADO - TTPA VALOR DE REFERÊNCIA
+Método: COAGULOMÉTRICO
+Material: PLASMA CITRATADO
+TEMPO (seg)
+R (relação P/N)
+33,6
+1,00
+0,80 a 1,20
+Coleta:18/08/2026 13:57`);
+    check('TTPA em colunas puras não troca relação pelo tempo', coagPureColumns.blood.some(x => x.abbr === 'TTPA' && x.value === '33,6s (1,00)'));
+
+    const coagRawPdfOrder = compileReport(`VALOR DE REFERÊNCIA
+TEMPO DE PROTROMBINA - TP
+COAGULOMÉTRICO
+Método:
+PLASMA CITRATADO
+Material:
+14,5
+TEMPO (seg) seg
+87 Superior a 70 %
+ATIVIDADE (%) %
+1,10 0,80 a 1,20
+R.N.I.
+Liberado eletronicamente: TESTE Coleta:18/08/2026 13:57
+VALOR DE REFERÊNCIA
+TEMPO DE TROMBOPLASTINA PARCIALATIVADO - TTPA
+COAGULOMÉTRICO
+Método:
+PLASMA CITRATADO
+Material:
+33,6
+TEMPO (seg) seg
+1,00 0,80 a 1,20
+R (relação P/N)
+Liberado eletronicamente: TESTE Coleta:18/08/2026 13:57`);
+    check('Coagulograma na ordem raw do PDF compila INR', coagRawPdfOrder.blood.some(x => x.abbr === 'INR' && x.value === '1,10'));
+    check('Coagulograma na ordem raw do PDF compila TTPA', coagRawPdfOrder.blood.some(x => x.abbr === 'TTPA' && x.value === '33,6s (1,00)'));
+    check('Coagulograma raw não gera pendência de TP/TTPA', !coagRawPdfOrder.qa?.reviews.some(x => /TTPA|TROMBOPLAST|INR|PROTROMB/i.test(x.label + ' ' + x.reasons.join(' '))));
+
+    const coagMissingMustReview = compileReport(`TEMPO DE TROMBOPLASTINA PARCIAL ATIVADO - TTPA VALOR DE REFERÊNCIA
+Método: COAGULOMÉTRICO
+Material: PLASMA CITRATADO
+resultado ilegível
+Coleta:18/08/2026 13:57`);
+    check('TTPA presente mas não extraído obrigatoriamente gera pendência', coagMissingMustReview.qa?.reviews.some(x => /Bloco não compilado: TTPA/i.test(x.label)));
+
+
+    const extendedChemistry = compileReport(`VALOR DE REFERÊNCIASÓDIO
+ELETRODO ION-SELETIVOMétodo:
+SOROMaterial:
+139 136 a 145 mmol/LRESULTADO mmol/L
+Coleta:21/07/2026 07:42
+VALOR DE REFERÊNCIAGAMA GLUTAMIL TRANSFERASE - GGT
+ENZIMÁTICOMétodo:
+SOROMaterial:
+27,0 Até 60,0 U/LRESULTADO U/L
+Coleta:21/07/2026 07:42
+VALOR DE REFERÊNCIAFÓSFORO
+COLORIMÉTRICOMétodo:
+SOROMaterial:
+4,50 2,5 a 4,5 mg/dL
+RESULTADO mg/dL
+Coleta:21/07/2026 07:42
+VALOR DE REFERÊNCIAMAGNÉSIO
+COLORIMÉTRICOMétodo:
+SOROMaterial:
+2,1 1,6 a 2,4 mg/dLRESULTADO mg/dL
+Coleta:21/07/2026 07:42`);
+    check('Sódio é abreviado como Na', extendedChemistry.blood.some(x => x.abbr === 'Na' && x.value === '139'));
+    check('Gama-GT é abreviada como GGT', extendedChemistry.blood.some(x => x.abbr === 'GGT' && x.value === '27,0'));
+    check('Fósforo é abreviado como P', extendedChemistry.blood.some(x => x.abbr === 'P' && x.value === '4,50'));
+    check('Magnésio é abreviado como Mg', extendedChemistry.blood.some(x => x.abbr === 'Mg' && x.value === '2,1'));
+
+    const proteinPanel = compileReport(`VALOR DE REFERÊNCIAPROTEÍNAS TOTAIS E FRAÇÕES
+COLORIMÉTRICOMétodo:
+SOROMaterial:
+8,0 6,4 a 8,3 g/dLPROTEÍNAS TOTAIS g/dL
+4,5 3,5 a 5,2 g/dLALBUMINA g/dL
+3,5 1,0 a 3,0 g/dLGLOBULINA g/dL
+1,3 0,9 a 2,0RELAÇÃO ALBUMINA/GLOBULINA
+Coleta:21/07/2026 07:42`);
+    check('Proteínas totais vira Prot', proteinPanel.blood.some(x => x.abbr === 'Prot' && x.value === '8,0'));
+    check('Albumina do painel é preservada como Albumina', proteinPanel.blood.some(x => x.abbr === 'Albumina' && x.value === '4,5'));
+    check('Globulina do painel é extraída e classificada', proteinPanel.blood.some(x => x.abbr === 'Globulina' && x.value === '3,5' && x.abnormal));
+    check('Painel de proteínas não gera pendência de bloco', !proteinPanel.qa?.reviews.some(x => /PROTEINAS TOTAIS E FRACOES/.test(fold(x.label + ' ' + x.reasons.join(' ')))));
+
+    const bilirubinPanel = compileReport(`VALOR DE REFERÊNCIABILIRRUBINAS TOTAIS E FRAÇÕES
+COLORIMÉTRICOMétodo:
+SOROMaterial:
+0,51 Adultos: até 1,2 mg/dL
+Crianças = 1 mês: até 1,0 mg/dL
+BILIRRUBINA TOTAL mg/dL
+0,28 Crianças acima de 1 mês e adultos:
+inferior a 0,30 mg/dL
+BILIRRUBINA DIRETA mg/dL
+0,23 0,1 a 0,6 mg/dLBILIRRUBINA INDIRETA mg/dL
+Coleta:21/07/2026 07:42`);
+    check('Bilirrubina total vira BT', bilirubinPanel.blood.some(x => x.abbr === 'BT' && x.value === '0,51'));
+    check('Bilirrubina direta vira BD', bilirubinPanel.blood.some(x => x.abbr === 'BD' && x.value === '0,28'));
+    check('Bilirrubina indireta vira BI', bilirubinPanel.blood.some(x => x.abbr === 'BI' && x.value === '0,23'));
+    check('Painel de bilirrubinas não gera pendência de bloco', !bilirubinPanel.qa?.reviews.some(x => /BILIRRUBINAS TOTAIS E FRACOES/.test(fold(x.label + ' ' + x.reasons.join(' ')))));
+
+
+    const ironStudies = compileReport(`VALOR DE REFERÊNCIAFERRITINA
+Metodo: IMUNOTURBIDIMÉTRICO
+Material: SORO
+RESULTADO 25.2 ng/mL 15 a 150 ng/mL
+Coleta:14/08/2026 11:31
+VALOR DE REFERÊNCIA ÍNDICE DE SATURAÇÃO DE TRANSFERRINA
+Método: CALCULADO
+Material: SORO
+25,8 ÍNDICE % 20 a 50%
+COMENTÁRIOS
+Para resultados de Ferritina > 1200 ng/mL, não deve ser utilizado o cálculo de Saturação de transferrina.
+Coleta:14/08/2026 11:31
+VALOR DE REFERÊNCIATRANSFERRINA
+Método: IMUNOTURBIDIMÉTRICO
+Material: SORO
+301 RESULTADO mg/dL 200 a 360 mg/dL
+Coleta:14/08/2026 11:31`);
+    check('Ferritina usa o resultado e não a referência', ironStudies.blood.some(x => x.abbr === 'Ferritina' && x.value === '25,2'));
+    check('Transferrina recebe nome padronizado', ironStudies.blood.some(x => x.abbr === 'Transferrina' && x.value === '301'));
+    check('IST recebe abreviação e porcentagem', ironStudies.blood.some(x => x.abbr === 'IST' && x.value === '25,8%'));
+    check('IST não usa Ferritina 1200 do comentário', !ironStudies.blood.some(x => x.abbr === 'IST' && /1200/.test(x.value)));
+    check('Estudos de ferro reconciliados sem pendência', !ironStudies.qa?.reviews.some(x => /FERRITINA|TRANSFERRINA|SATURACAO/.test(fold(x.label + ' ' + x.reasons.join(' ')))));
+
+    const ironStudiesHeadingBeforeReference = compileReport(`FERRITINA VALOR DE REFERÊNCIA
+Metodo: IMUNOTURBIDIMÉTRICO
+Material: SORO
+RESULTADO 25.2 ng/mL 15 a 150 ng/mL
+Liberado eletronicamente: PROFISSIONAL TESTE CRBM 0000 14/08/2026 16:27:40 Coleta:14/08/2026 11:31
+ÍNDICE DE SATURAÇÃO DE TRANSFERRINA VALOR DE REFERÊNCIA
+Método: CALCULADO
+Material: SORO
+ÍNDICE 25,8 % 20 a 50%
+Liberado eletronicamente: PROFISSIONAL TESTE CRBM 0000 14/08/2026 16:27:41 Coleta:14/08/2026 11:31
+TRANSFERRINA VALOR DE REFERÊNCIA
+Método: IMUNOTURBIDIMÉTRICO
+Material: SORO
+RESULTADO 301 mg/dL 200 a 360 mg/dL
+Liberado eletronicamente: PROFISSIONAL TESTE CRBM 0000 14/08/2026 16:27:42 Coleta:14/08/2026 11:31`);
+    check('Ferritina funciona com título antes de VALOR DE REFERÊNCIA', ironStudiesHeadingBeforeReference.blood.some(x => x.abbr === 'Ferritina' && x.value === '25,2'));
+    check('IST funciona com título antes de VALOR DE REFERÊNCIA', ironStudiesHeadingBeforeReference.blood.some(x => x.abbr === 'IST' && x.value === '25,8%'));
+    check('Transferrina funciona com título antes de VALOR DE REFERÊNCIA', ironStudiesHeadingBeforeReference.blood.some(x => x.abbr === 'Transferrina' && x.value === '301'));
+
+    const coagHspReferenceBeforeLabel = compileReport(`VALOR DE REFERÊNCIATEMPO DE PROTROMBINA - TP
+PLASMA CITRATADOMaterial:
+12,8TEMPO (seg) seg
+110 Superior a 70 %ATIVIDADE (%) %
+0,94 0,80 a 1,20R.N.I.
+Coleta:21/07/2026 07:42
+VALOR DE REFERÊNCIATEMPO DE TROMBOPLASTINA PARCIAL ATIVADO - TTPA
+PLASMA CITRATADOMaterial:
+32,9TEMPO (seg) seg
+0,98 0,80 a 1,20R (relação P/N)
+Coleta:21/07/2026 07:42`);
+    check('INR HSP não confunde resultado com limite superior', coagHspReferenceBeforeLabel.blood.some(x => x.abbr === 'INR' && x.value === '0,94'));
+    check('TTPA HSP não confunde relação com limite superior', coagHspReferenceBeforeLabel.blood.some(x => x.abbr === 'TTPA' && x.value === '32,9s (0,98)'));
+
+    const troponinHighSensitivity = compileReport(`HOSPITAL SÃO PAULO
+LABORATÓRIO CENTRAL
+Sr (a): PACIENTE TESTE
+TROPONINA T - ALTA SENSIBILIDADE VALOR DE REFERÊNCIA
+Método: ELETROQUIMIOLUMINESCÊNCIA (ECLIA)
+Material: SORO
+RESULTADO 14 pg/mL Até 14 pg/mL
+Resultados Anteriores:01/06/25 (31)01/06/25 (29)31/05/25 (25)
+Coleta:02/10/2026 22:38`);
+    check('Troponina de alta sensibilidade preserva nome e resultado', troponinHighSensitivity.blood.some(x => x.abbr === 'TROPONINA T - ALTA SENSIBILIDADE' && x.value === '14'));
+    check('ALTA SENSIBILIDADE não é interpretada como ALT/TGP', !troponinHighSensitivity.blood.some(x => x.abbr === 'TGP' || x.abbr === 'TGO'));
+    check('ALT e TGP isoladas continuam reconhecidas', ['ALT', 'TGP', 'TGP/ALT', 'ALANINA AMINO TRANSFERASE - TGP/ALT'].every(x => aliasForName(x) === 'TGP'));
+    check('AST e TGO isoladas continuam reconhecidas', ['AST', 'TGO', 'TGO/AST', 'ASPARTATO AMINO TRANSFERASE - TGO/AST'].every(x => aliasForName(x) === 'TGO'));
+    check('AST dentro de outra palavra não é TGO', aliasForName('ELASTASE') === 'ELASTASE');
+
+    const labnoteRegression = compileReport(`FOSFATASE ALCALINA - FAL VALOR DE REFERÊNCIA
+Material: SORO
+RESULTADO 71 U/L 35 a 104 U/L
+CAPACIDADE TOTAL DE LIGAÇÃO DO FERRO - TIBC VALOR DE REFERÊNCIA
+Material: SORO
+RESULTADO 434 µg/dL 250 a 450 µg/dL
+ÁCIDO FÓLICO VALOR DE REFERÊNCIA
+Material: SORO
+RESULTADO 11,75 ng/mL 5,6 a 45,8 ng/mL
+VITAMINA D - 25 HIDROXI VALOR DE REFERÊNCIA
+Material: SORO
+RESULTADO 27,0 ng/mL
+Grupos de risco: 30,0 a 60,0 ng/mL
+VALOR DE REFERÊNCIA: DE 172 A 890 pg/mL`);
+    for (const [abbr,value] of [['FA','71'],['TIBC','434'],['AcFol','11,75'],['Vit D','27']]) {
+      check('Regressão HSP '+abbr, labnoteRegression.blood.some(r => r.abbr === abbr && r.value === value && !r.needsReview));
+    }
+    check('Referência isolada não cria bloco', !labnoteRegression.qa.reviews.some(r => /DE 172 A 890/.test(r.label)));
+    const vitdHsp48 = compileReport(`VITAMINA D - 25 HIDROXI VALOR DE REFERÊNCIA
+Metodo: ELETROQUIMIOLUMINESCÊNCIA (ECLIA)
+Material: SORO
+RESULTADO 48,0 ng/mL População saudável (até 60 anos):
+acima de 20,0 ng/mL
+Grupos de risco: 30,0 a 60,0 ng/mL
+Risco de toxicidade e hipercalcemia:
+acima de 100,0 ng/mL
+Resultados Anteriores:12/02/26 (65)17/06/25 (38)26/05/25 (28)
+Coleta:08/12/2026 11:55`);
+    check('Vitamina D HSP 48 sem pendências', vitdHsp48.blood.some(r => r.abbr === 'Vit D' && r.value === '48' && !r.needsReview) && !vitdHsp48.qa.reviews.some(r => /VITAMINA D|Vit D/i.test(r.label)));
+    const vitdPdf48 = compileReport(`VALOR DE REFERÊNCIAVITAMINA D - 25 HIDROXI
+Metodo: ELETROQUIMIOLUMINESCÊNCIA (ECLIA)
+SOROMaterial:
+48,0 População saudável (até 60 anos): acima de 20,0 ng/mL
+Grupos de risco: 30,0 a 60,0 ng/mL
+Risco de toxicidade e hipercalcemia: acima de 100,0 ng/mL
+RESULTADO ng/mL
+Resultados Anteriores:12/02/26 (65)17/06/25 (38)
+Coleta:08/12/2026 11:55`);
+    check('Vitamina D HSP ordem PDF 48 sem pendências', vitdPdf48.blood.some(r => r.abbr === 'Vit D' && r.value === '48' && !r.needsReview) && !vitdPdf48.qa.reviews.some(r => /VITAMINA D|Vit D/i.test(r.label)));
+    const missingTrep = compileReport(`REAÇÃO SOROLÓGICA PARA SÍFILIS VALOR DE REFERÊNCIA
+Material: SORO
+TESTE NÃO TREPONÊMICO - VDRL
+RESULTADO NÃO REAGENTE
+TÍTULO NÃO REAGENTE
+TESTE TREPONÊMICO
+Metodo: ELETROQUIMIOLUMINESCÊNCIA (ECLIA)
+TESTE TREPONÊMICO CONFIRMATÓRIO - FTABS`);
+    check('Não inventa resultado treponêmico ausente', !missingTrep.serology.some(r => r.abbr === 'Treponêmico') && missingTrep.qa.reviews.some(r => r.label === 'Treponêmico'));
+    for (const [row, expected, reactive] of [
+      ['RESULTADO Sup 1000 UI/L Não Reagente: inferior a 10,0 UI/L','>1000',true],
+      ['RESULTADO Inf 2 UI/L Não Reagente: inferior a 10,0 UI/L','<2',false],
+      ['RESULTADO >1000 UI/L Não Reagente: inferior a 10,0 UI/L','>1000',true],
+      ['RESULTADO Superior a 1000 UI/L Não Reagente: inferior a 10,0 UI/L','>1000',true]
+    ]) {
+      const report = compileReport('HEPATITE B - ANTI-HBs VALOR DE REFERÊNCIA\nMaterial: SORO\n'+row+'\nObs.: valores iguais ou superiores a 10,0 UI/L indicam proteção.');
+      const h = report.serology.find(x=>x.abbr==='Anti-HBs');
+      check('Anti-HBs '+row, !!h && h.value===expected && h.abnormal===reactive && !h.needsReview);
+    }
+    const reversedHbs = compileReport('VALOR DE REFERÊNCIAHEPATITE B - ANTI-HBs\nSOROMaterial:\nSup 1000 Não Reagente: inferior a 10,0 UI/L\nRESULTADO UI/L');
+    check('Anti-HBs limite antes do marcador', reversedHbs.serology.some(x=>x.abbr==='Anti-HBs' && x.value==='>1000' && x.abnormal && !x.needsReview));
+    const hspDec = compileReport(`FERRO VALOR REFERÊNCIA
+Material: SORO
+RESULTADO 78 µg/dL 33 a 193 µg/dL
+PROTEÍNA C REATIVA ULTRA SENSÍVEL - PCR VALOR DE REFERÊNCIA
+Material: SORO
+RESULTADO 5,40 mg/L Inferior a 5 mg/L
+COMENTÁRIOS
+Risco intermediário: 1 a 3 mg/L
+FOSFATASE ALCALINA - FAL VALOR DE REFERÊNCIA
+Material: SORO
+RESULTADO 77 U/L 35 a 104 U/L
+ÍNDICE DE SATURAÇÃO DE TRANSFERRINA VALOR DE REFERÊNCIA
+Material: SORO
+ÍNDICE 21,9 % 20 a 50%
+RETICULÓCITOS VALOR DE REFERÊNCIA
+Material: SANGUE TOTAL EDTA
+CONTAGEM RELATIVA 1,8 % 0,5 - 2,0 %
+CONTAGEM ABSOLUTA 71808 /µL 22.000 - 94.000 /µL`);
+    for(const [abbr,value] of [['Ferro','78'],['PCR','5,4'],['FA','77'],['IST','21,9%'],['Reticulócitos','71808 (1,8%)']]) check('HSP dezembro '+abbr,hspDec.blood.some(r=>r.abbr===abbr&&r.value===value&&!r.needsReview));
+    check('HSP dezembro sem pendências',hspDec.qa.reviewCount===0);
+    check('PCR acima da referência',hspDec.blood.some(r=>r.abbr==='PCR'&&r.abnormal));
+    const pcrPdfDec = compileReport(`VALOR DE REFERÊNCIAPROTEÍNA C REATIVA ULTRA SENSÍVEL - PCR
+Método: IMUNOTURBIDIMÉTRICO
+SOROMaterial:
+5,40 Inferior a 5 mg/L
+RESULTADO mg/L
+COMENTÁRIOS
+Para avaliação do risco de doença cardiovascular:
+Baixo risco: Inferior a 1 mg/L
+Risco intermediário: 1 a 3 mg/L
+Alto risco: Superior a 3 mg/L
+Resultados superiores a 10 mg/L podem estar associados a processos infecciosos.
+Atenção ao novo valor de referência, comentários e fonte a partir de 30-10-2026
+Coleta:07/12/2026 12:22`);
+    check('PCR PDF HSP normaliza e usa referência primária',pcrPdfDec.blood.some(r=>r.abbr==='PCR'&&r.value==='5,4'&&r.abnormal&&!r.needsReview));
+    check('PCR PDF HSP sem falsas pendências',pcrPdfDec.qa.reviewCount===0);
+    return { passed: total - failures.length, total, failures };
+  }
+
+  const api = {
+    compileReport, plainText, tokenText, selfTest, antibiogramLines,
+    _internals: { num, pt, section, normalizeText, anonymizeText, containsForbiddenIdentifier, assayBlocks, parseGenericAssay, parseGasometry, parseCsfBlock, parsePleuralBlock, cultureResult, qualitativeAbnormal, categoryForName, categoryForBlock, aliasForName }
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  global.ExamCompiler = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+  <script>
+(function () {
+  'use strict';
+  const input = document.getElementById('sourceText');
+  const compileBtn = document.getElementById('compileBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const selfTestBtn = document.getElementById('selfTestBtn');
+  const copyBtn = document.getElementById('copyBtn');
+  const output = document.getElementById('output');
+  const resultCard = document.getElementById('resultCard');
+  const status = document.getElementById('status');
+  const qaPanel = document.getElementById('qaPanel');
+  const traceBox = document.getElementById('traceBox');
+  const traceMeta = document.getElementById('traceMeta');
+  const traceSource = document.getElementById('traceSource');
+  let traceStore = {};
+  let traceSeq = 0;
+
+  function setStatus(msg, kind = '') { status.textContent = msg; status.className = `status ${kind}`.trim(); }
+  function escapeHtml(s) { return String(s).replace(/[&<>'"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[ch])); }
+  function renderTokens(results) {
+    return results.map(r => {
+      const id = `trace-${++traceSeq}`;
+      traceStore[id] = r;
+      const classes = ['token'];
+      if (r.abnormal) classes.push('abnormal');
+      if (r.needsReview) classes.push('review');
+      if (r.sourceSnippet) classes.push('traceable');
+      const title = r.needsReview ? 'Requer revisão — clique para conferir a origem' : (r.sourceSnippet ? 'Clique para conferir a origem' : '');
+      return `<span class="${classes.join(' ')}" data-trace="${id}" title="${escapeHtml(title)}">${escapeHtml(ExamCompiler.tokenText(r))}</span>`;
+    }).join('<span class="sep"> / </span>');
+  }
+
+  function renderUrineAbnormalItems(items) {
+    return items.map(x => {
+      const id = `trace-${++traceSeq}`;
+      const pseudo = {
+        abbr:x.label,
+        value:`${x.value}${x.unit ? ` ${x.unit}` : ''}`,
+        abnormal:true,
+        needsReview:!!x.needsReview,
+        sourceSnippet:x.sourceSnippet || '',
+        secondCheck:x.secondCheck,
+        referenceState:x.referenceState || 'abnormal',
+        auditMethod:x.auditMethod || 'extrator estruturado de U1 + auditor textual'
+      };
+      traceStore[id] = pseudo;
+      const classes=['token','abnormal'];
+      if (x.needsReview) classes.push('review');
+      if (x.sourceSnippet) classes.push('traceable');
+      return `<span class="${classes.join(' ')}" data-trace="${id}" title="Clique para conferir a origem">${escapeHtml(`${x.label} ${x.value}${x.unit ? ` ${x.unit}` : ''}`)}</span>`;
+    }).join('<span class="sep"> / </span>');
+  }
+
+  function renderQa(compiled) {
+    const qa = compiled.qa || { fieldCount:0, confirmedCount:0, reviewCount:0, piiClear:true, blockCount:0, accountedBlocks:0, reviews:[] };
+    const privacyText = qa.piiClear ? 'Aprovado' : 'BLOQUEADO';
+    const completion = `${qa.accountedBlocks}/${qa.blockCount}`;
+    const cards = `
+      <div class="qa-grid">
+        <div class="qa-card"><strong>${qa.fieldCount}</strong><span>campos compilados</span></div>
+        <div class="qa-card"><strong>${qa.confirmedCount}</strong><span>dupla checagem sem pendência</span></div>
+        <div class="qa-card"><strong>${completion}</strong><span>blocos reconciliados</span></div>
+        <div class="qa-card"><strong>${qa.reviewCount}</strong><span>pendências para revisão</span></div>
+      </div>`;
+    const checks = [
+      `<div class="qa-item ${qa.piiClear ? 'ok':'danger'}">${qa.piiClear ? '✓':'✕'} Privacidade: ${privacyText}. O compilado final não contém os padrões identificadores proibidos.</div>`,
+      `<div class="qa-item ${qa.accountedBlocks === qa.blockCount ? 'ok':'warn'}">${qa.accountedBlocks === qa.blockCount ? '✓':'⚠'} Completude: ${qa.accountedBlocks} de ${qa.blockCount} blocos de resultado foram reconciliados.</div>`,
+      `<div class="qa-item ${qa.reviewCount === 0 ? 'ok':'warn'}">${qa.reviewCount === 0 ? '✓ Nenhuma pendência detectada.' : `⚠ ${qa.reviewCount} pendência(s) exigem conferência humana antes de confiar integralmente no compilado.`}</div>`
+    ].join('');
+    const reviews = qa.reviews && qa.reviews.length
+      ? `<div class="review-list">${qa.reviews.map(x => `<div class="review-entry"><strong>${escapeHtml(x.label)}</strong><br>${escapeHtml(x.reasons.join(' '))}</div>`).join('')}</div>`
+      : '';
+    const summaryClass = qa.reviewCount === 0 ? 'ok' : 'warn';
+    const summaryText = qa.reviewCount === 0 ? 'sem pendências' : `${qa.reviewCount} pendência(s)`;
+    qaPanel.innerHTML = `<details class="qa-details"><summary><span>Controle de qualidade</span><span class="qa-summary-meta ${summaryClass}">${summaryText}</span></summary><div class="qa-details-body">${cards}<div class="qa-list">${checks}</div>${reviews}</div></details>`;
+  }
+
+  function showTrace(r) {
+    if (!r || !r.sourceSnippet) return;
+    const refLabel = r.fixedReferenceRule ? `regra operacional: ${r.fixedReferenceRule}` :
+      r.referenceState === 'ambiguous' ? 'referência ambígua' :
+      r.referenceState === 'abnormal' ? 'fora da referência' :
+      r.referenceState === 'normal' ? 'dentro da referência' :
+      r.referenceState === 'unavailable' ? 'referência não aplicável' : 'classificação de referência não determinada';
+    traceMeta.textContent = `${ExamCompiler.tokenText(r)} • ${r.auditMethod || 'rastreabilidade textual'} • ${r.secondCheck ? 'segunda checagem confirmada' : 'segunda checagem pendente'} • ${refLabel}`;
+    traceSource.textContent = r.sourceSnippet;
+    traceBox.hidden = false;
+    traceBox.scrollIntoView({ behavior:'smooth', block:'nearest' });
+  }
+
+  function render(compiled) {
+    traceStore = {}; traceSeq = 0; traceBox.hidden = true; traceMeta.textContent = ''; traceSource.textContent = '';
+    const hasAnything = compiled.blood.length || compiled.gas.length ||
+      (compiled.urine && ((compiled.urine.u1 && compiled.urine.u1.parsed) || compiled.urine.assays.length)) || (compiled.csf && compiled.csf.length) || (compiled.pleural && compiled.pleural.length) || compiled.serology.length || (compiled.cultures && compiled.cultures.length);
+    if (!hasAnything) {
+      resultCard.hidden = false;
+      output.innerHTML = '<div class="empty">Nenhum resultado foi compilado automaticamente.</div>';
+      renderQa(compiled);
+      copyBtn.disabled = true;
+      copyBtn.dataset.copy = '';
+      setStatus(compiled.qa?.reviewCount ? 'Há conteúdo no laudo que não pôde ser compilado com segurança. Revise o controle de qualidade.' : 'Nenhum resultado reconhecido.', 'warn');
+      return;
+    }
+
+    const groups = [];
+    const date = escapeHtml(compiled.date || 'Data não identificada');
+    if (compiled.blood.length) {
+      groups.push(`<div class="result-group"><div class="group-label">Sangue</div><div class="compiled-line"><strong>${date}:</strong> ${renderTokens(compiled.blood)}</div></div>`);
+    }
+
+    if (compiled.gas.length) {
+      const gasLines = compiled.gas.map(g => `<div class="subline"><strong>${escapeHtml(g.label)}:</strong> ${renderTokens(g.results)}</div>`).join('');
+      groups.push(`<div class="result-group"><div class="group-label">Gasometria</div>${gasLines}</div>`);
+    }
+
+    if (compiled.urine) {
+      const urineLines = [];
+      if (compiled.urine.u1 && compiled.urine.u1.parsed) {
+        if (compiled.urine.u1.abnormalItems.length === 0) {
+          if (compiled.urine.u1.canDeclareNormal) urineLines.push('<div class="subline"><strong>U1:</strong> Sem alterações</div>');
+          else urineLines.push('<div class="subline"><strong>U1:</strong> <span class="token review">Sem alterações nos itens classificáveis — REVISAR</span></div>');
+        } else {
+          const items = renderUrineAbnormalItems(compiled.urine.u1.abnormalItems);
+          urineLines.push(`<div class="subline"><strong>U1:</strong> ${items}</div>`);
+        }
+      }
+      if (compiled.urine.assays.length) urineLines.push(`<div class="subline"><strong>Urina:</strong> ${renderTokens(compiled.urine.assays)}</div>`);
+      if (urineLines.length) groups.push(`<div class="result-group"><div class="group-label">Exames de urina</div>${urineLines.join('')}</div>`);
+    }
+
+    if (compiled.csf && compiled.csf.length) groups.push(`<div class="result-group"><div class="group-label">Líquor</div><div class="subline"><strong>Líquor:</strong> ${renderTokens(compiled.csf)}</div></div>`);
+
+    if (compiled.pleural && compiled.pleural.length) groups.push(`<div class="result-group"><div class="group-label">Líquido pleural</div><div class="subline"><strong>LiqPleural:</strong> ${renderTokens(compiled.pleural)}</div></div>`);
+
+    if (compiled.serology.length) groups.push(`<div class="result-group"><div class="group-label">Sorologias / painel viral</div><div class="subline"><strong>Sorologias:</strong> ${renderTokens(compiled.serology)}</div></div>`);
+
+    if (compiled.cultures && compiled.cultures.length) groups.push(`<div class="result-group"><div class="group-label">Culturas</div><div class="subline"><strong>Culturas:</strong> ${compiled.cultures.map(r=>renderTokens([r])+ExamCompiler.antibiogramLines(r).map((line,i)=>`<div class="subline">${i===0?'<strong>Antibiograma</strong>':escapeHtml(line)}</div>`).join('')).join('<br>')}</div></div>`);
+
+    output.innerHTML = groups.join('');
+    renderQa(compiled);
+    resultCard.hidden = false;
+    copyBtn.dataset.copy = ExamCompiler.plainText(compiled);
+    copyBtn.dataset.reviewCount = String(compiled.qa?.reviewCount || 0);
+    copyBtn.disabled = compiled.qa ? !compiled.qa.piiClear : false;
+    copyBtn.classList.toggle('warning-copy', !!(compiled.qa?.reviewCount));
+    copyBtn.textContent = 'Copiar texto';
+    if (compiled.qa && !compiled.qa.piiClear) setStatus('Compilação concluída, mas a cópia foi bloqueada pelo controle de privacidade.', 'warn');
+    else if (compiled.qa?.reviewCount) setStatus(`Compilação concluída com ${compiled.qa.reviewCount} pendência(s) para revisão. O texto bruto foi apagado.`, 'warn');
+    else setStatus('Compilação concluída e reconciliada sem pendências. O texto bruto foi apagado.', 'ok');
+  }
+
+  function compile() {
+    let raw = input.value;
+    if (!raw.trim()) { setStatus('Cole o texto completo do laudo antes de compilar.', 'warn'); input.focus(); return; }
+    const compiled = ExamCompiler.compileReport(raw);
+    raw = '';
+    input.value = '';
+    render(compiled);
+  }
+
+  function runSelfTest() {
+    const r = ExamCompiler.selfTest();
+    if (r.failures.length === 0) setStatus(`Autoteste aprovado: ${r.passed}/${r.total} verificações sintéticas passaram.`, 'ok');
+    else setStatus(`Autoteste FALHOU: ${r.passed}/${r.total}. ${r.failures.join(' | ')}`, 'warn');
+  }
+
+  function clearAll() {
+    input.value = ''; output.innerHTML = ''; qaPanel.innerHTML = ''; traceBox.hidden = true; traceStore = {}; resultCard.hidden = true; copyBtn.disabled = true; copyBtn.dataset.copy = ''; copyBtn.dataset.reviewCount = '0'; copyBtn.classList.remove('warning-copy'); copyBtn.textContent = 'Copiar texto';
+    setStatus('Tudo limpo. Nenhum dado persistente foi armazenado.'); input.focus();
+  }
+
+  async function copyOutput() {
+    const text = copyBtn.dataset.copy || ''; if (!text) return;
+    // Pendências permanecem sinalizadas visualmente pelo botão amarelo, mas não interrompem a cópia.
+    try { await navigator.clipboard.writeText(text); setStatus('Compilado copiado.', 'ok'); }
+    catch (_) {
+      const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); setStatus('Compilado copiado.', 'ok');
+    }
+  }
+
+  compileBtn.addEventListener('click', compile); clearBtn.addEventListener('click', clearAll); selfTestBtn.addEventListener('click', runSelfTest); copyBtn.addEventListener('click', copyOutput);
+  output.addEventListener('click', (event) => {
+    const el = event.target.closest('[data-trace]');
+    if (el && traceStore[el.dataset.trace]) showTrace(traceStore[el.dataset.trace]);
+  });
+  input.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); compile(); } });
+})();
+
+</script>
+</body>
+</html>
+).test(m[1]));
+      const k = /RESISTENTE/.test(m[2])?'R':/AUMENTANDO|INTERMEDIARIO/.test(m[2])?'I':'S';
+      if (d && !antibiogram[k].includes(d[0])) antibiogram[k].push(d[0]);
+    }
+    const expected = [...f.matchAll(/SENSIVEL\s*,?\s*(?:DOSE|AUMENTANDO)|RESISTENTE|INTERMEDIARIO/g)].length;
+    return {display:organism[1]+' '+(count[1]?count[1]+' ':'')+Number(num(count[2])).toLocaleString('pt-BR')+'UFC/mL', antibiogram, incomplete:expected!==Object.values(antibiogram).flat().length};
+  }
+  function antibiogramLines(r) {
+    if (!r.antibiogram || !Object.values(r.antibiogram).some(a=>a.length)) return [];
+    return ['Antibiograma', ...[['S','Sensíveis – dose padrão (S)'],['I','Sensíveis – aumentando exposição (I)'],['R','Resistentes (R)']].filter(([k])=>r.antibiogram[k].length).map(([k,label])=>label+': '+r.antibiogram[k].join(', '))];
+  }
+  function cultureResult(block) {
+    if (/UROCULTURA/.test(fold(block.name))) {
+      const p = urineCultureFields(block.text);
+      if (p) return makeResult('Urocultura',p.display,true,{category:'culture',sourceName:block.name,antibiogram:p.antibiogram,structuredCulture:true,reviewReasons:p.incomplete?['Antibiograma parcialmente reconciliado.']:[]});
+    }
+    const value = extractGenericValue(block.text);
+    if (!value) return null;
+    const n = fold(block.name);
+    const mat = materialCategory(block.text);
+    let label;
+    if (/UROCULTURA/.test(n)) label = 'Urocultura';
+    else if (/HEMOCULTURA/.test(n)) label = 'Hemocultura';
+    else {
+      const source = mat === 'csf' ? 'Líquor' : mat === 'pleural' ? 'LiqPleural' : mat === 'urine' ? 'Urina' : mat === 'blood' ? 'Sangue' : '';
+      let kind = block.name.replace(/^CULTURA\s*(?:PARA|DE)?\s*/i, '').trim();
+      if (!kind) kind = 'Cultura';
+      label = source ? `${source} ${kind.toLowerCase()}` : block.name.replace(/\s+/g,' ').trim();
+    }
+    return makeResult(label, value.display, value.numeric === null ? qualitativeAbnormal(block.text, value.display) : genericAbnormal(block.text, value), { category: 'culture', sourceName:block.name });
+  }
+
+  function parseViralPanel(block) {
+    const n = fold(block.name + ' ' + block.text);
+    if (!/PAINEL.*VIRAL|SARS|COVID|INFLUENZA|VIRUS SINCICIAL|\bVSR\b/.test(n)) return [];
+    const defs = [
+      ['COVID', ['SARS-COV-2','SARS COV 2','COVID']],
+      ['Influenza A', ['INFLUENZA A']],
+      ['Influenza B', ['INFLUENZA B']],
+      ['VSR', ['VSR','VIRUS SINCICIAL RESPIRATORIO','RSV']]
+    ];
+    const lines = cleanBlock(block.text).split('\n').map(x => x.trim()).filter(Boolean);
+    const out = [];
+    for (const [label, aliases] of defs) {
+      for (let i = 0; i < lines.length; i++) {
+        const currentFold = fold(lines[i]);
+        if (!aliases.some(a => currentFold.includes(a))) continue;
+        let q = qualitativeFromText(lines[i]);
+        if (!q && lines[i+1]) q = qualitativeFromText(lines[i+1]);
+        if (q) { out.push(makeResult(label, q, false, { category:'serology' })); break; }
+      }
+    }
+    return out;
+  }
+
+  function pushUnique(arr, r) {
+    if (!r) return;
+    const key = `${fold(r.abbr)}|${fold(r.value)}`;
+    if (!arr.some(x => `${fold(x.abbr)}|${fold(x.value)}` === key)) arr.push(r);
+  }
+
+
+  function orderSerology(arr) {
+    const indexed = arr.map((r, i) => ({ r, i }));
+    const pair = indexed.filter(x => x.r.abbr === 'Treponêmico' || x.r.abbr === 'VDRL');
+    if (!pair.length) return arr;
+    const syph = [
+      ...pair.filter(x => x.r.abbr === 'VDRL'),
+      ...pair.filter(x => x.r.abbr === 'Treponêmico')
+    ];
+    const ids = new Set(pair.map(x => x.i));
+    const first = Math.min(...pair.map(x => x.i));
+    const out = [];
+    let inserted = false;
+    indexed.forEach(x => {
+      if (!inserted && x.i >= first) { out.push(...syph.map(y => y.r)); inserted = true; }
+      if (!ids.has(x.i)) out.push(x.r);
+    });
+    if (!inserted) out.push(...syph.map(y => y.r));
+    return out;
+  }
+
+  function firstNumericFromDisplay(display) {
+    const m = String(display || '').match(/-?[0-9]+(?:[.,][0-9]+)?/);
+    return m ? num(m[0]) : null;
+  }
+
+  function sourceKeywordForResult(r) {
+    const map = {
+      'AcUr':'ACIDO URICO','CaT':'CALCIO TOTAL','CaIon':'CALCIO ION','CT':'COLESTEROL TOTAL','HDL':'COLESTEROL HDL','LDL':'COLESTEROL LDL','Trig':'TRIGLICER',
+      'Cr':'CREATININA','CK':'CREATINOFOSFOQUINASE','FA':'FOSFATASE ALCALINA','Glic':'GLICOSE','HbA1c':'HEMOGLOBINA GLICADA',
+      'TSH':'HORMONIO TIREOESTIMULANTE','PTH':'PARATORMONIO','K':'POTASSIO','Alb':'ALBUMINA','T4L':'TIROXINA LIVRE',
+      'TGO':'ASPARTATO AMINO','TGP':'ALANINA AMINO','Na':'SODIO','GGT':'GAMA GLUTAMIL','P':'FOSFORO','Mg':'MAGNESIO','Prot':'PROTEINAS TOTAIS','Albumina':'ALBUMINA','Globulina':'GLOBULINA','BT':'BILIRRUBINA TOTAL','BD':'BILIRRUBINA DIRETA','BI':'BILIRRUBINA INDIRETA','Ur':'UREIA','B12':'VITAMINA B12','Ferritina':'FERRITINA','Transferrina':'TRANSFERRINA','IST':'INDICE DE SATURACAO DE TRANSFERRINA','Vit D':'VITAMINA D',
+      'Hb':'HEMOGLOBINA','Ht':'HEMATOCRITO','VCM':'VCM','HCM':'HCM','RDW':'RDW','Leuco':'LEUCOCITOS','Neut':'NEUTROFILOS','Linf':'LINFOCITOS','Mono':'MONOCITOS','Eos':'EOSINOFILOS','Baso':'BASOFILOS','Bast':'BASTONETES','Meta':'METAMIELOCITOS','Mielo':'MIELOCITOS','Promielo':'PROMIELOCITOS','GranImat':'GRANULOCITOS IMATUROS','Blastos':'BLASTOS','Mieloblastos':'MIELOBLASTOS','Monoblastos':'MONOBLASTOS','Promono':'PROMONOCITOS','Prolinf':'PROLINFOCITOS','LinfAtip':'LINFOCITOS','Plasm':'PLASMOCITOS','CélImat':'CELULAS IMATURAS','CélAtip':'CELULAS ATIPICAS','Eritroblastos':'ERITROBLASTOS','Plaq':'PLAQUETAS','INR':'R.N.I','TTPA':'TTPA','Microalb':'MICROALBUMIN','CrUr':'CREATININA',
+      'VHS':'HEMOSSEDIMENT','FR':'FATOR REUMATOIDE','FAN':'FAN','TestoT':'TESTOSTERONA TOTAL','TestoL':'TESTOSTERONA LIVRE',
+      'RAC':'RELACAO ALBUMINA/CREATININA','Cél':'CELULAS','Hemác':'HEMACIAS','Prot':'PROTEINA','Lact':'LACTATO','LDH':'LDH','ADA':'ADA',
+      'pH':'PH','PCO2':'PCO2','PO2':'PO2','BIC':'HCO3','SpO2':'SPO2','BE':'BASE',
+      'PI':'PRESSAO INICIAL','Vol':'VOLUME','Aspecto':'ASPECTO','Cor':'COR',
+      'VDRL pura':'AMOSTRA PURA','VDRL 1/8':'AMOSTRA DILUIDA','Treponêmico':'TREPONEM','VDRL':'VDRL'
+    };
+    if (map[r.abbr]) return map[r.abbr];
+    if (r.sourceName) return fold(r.sourceName);
+    return fold(r.abbr);
+  }
+
+  function knownAnchorForAbbr(abbr) {
+    const map = {
+      'AcUr':'ÁCIDO ÚRICO','CaT':'CÁLCIO TOTAL','CaIon':'CÁLCIO IÔNICO','Cr':'CREATININA','CK':'CREATINOFOSFOQUINASE - CK','FA':'FOSFATASE ALCALINA - FAL',
+      'Glic':'GLICOSE DE JEJUM','HbA1c':'HEMOGLOBINA GLICADA - HBA1C','TSH':'HORMÔNIO TIREOESTIMULANTE - TSH','PTH':'PARATORMÔNIO - PTH',
+      'K':'POTÁSSIO','Alb':'ALBUMINA','T4L':'TIROXINA LIVRE - T4 LIVRE','TGO':'ASPARTATO AMINO TRANSFERASE - TGO/AST',
+      'TGP':'ALANINA AMINO TRANSFERASE - TGP/ALT','Ur':'UREIA','B12':'VITAMINA B12','Vit D':'VITAMINA D - 25 HIDROXI',
+      'Hb':'HEMOGRAMA COMPLETO','Ht':'HEMOGRAMA COMPLETO','VCM':'HEMOGRAMA COMPLETO','HCM':'HEMOGRAMA COMPLETO','RDW':'HEMOGRAMA COMPLETO','Leuco':'HEMOGRAMA COMPLETO','Neut':'HEMOGRAMA COMPLETO','Linf':'HEMOGRAMA COMPLETO','Mono':'HEMOGRAMA COMPLETO','Eos':'HEMOGRAMA COMPLETO','Baso':'HEMOGRAMA COMPLETO','Bast':'HEMOGRAMA COMPLETO','Meta':'HEMOGRAMA COMPLETO','Mielo':'HEMOGRAMA COMPLETO','Promielo':'HEMOGRAMA COMPLETO','GranImat':'HEMOGRAMA COMPLETO','Blastos':'HEMOGRAMA COMPLETO','Mieloblastos':'HEMOGRAMA COMPLETO','Monoblastos':'HEMOGRAMA COMPLETO','Promono':'HEMOGRAMA COMPLETO','Prolinf':'HEMOGRAMA COMPLETO','LinfAtip':'HEMOGRAMA COMPLETO','Plasm':'HEMOGRAMA COMPLETO','CélImat':'HEMOGRAMA COMPLETO','CélAtip':'HEMOGRAMA COMPLETO','Eritroblastos':'HEMOGRAMA COMPLETO','Plaq':'HEMOGRAMA COMPLETO',
+      'CT':'COLESTEROL TOTAL E FRAÇÕES','HDL':'COLESTEROL TOTAL E FRAÇÕES','LDL':'COLESTEROL TOTAL E FRAÇÕES','Trig':'COLESTEROL TOTAL E FRAÇÕES',
+      'Microalb':'MICROALBUMINÚRIA'
+    };
+    return map[abbr] || null;
+  }
+
+  function bestBlockForResult(text, blocks, r, context) {
+    if (r.sourceOverride) return r.sourceOverride;
+    if (r.sourceName === 'CARACTERÍSTICAS DA PUNÇÃO') {
+      const raw = normalizeText(text), f = fold(raw), i = f.indexOf('CARACTERISTICAS DA PUNCAO');
+      if (i >= 0) {
+        let end = f.indexOf('VALOR DE REFERENCIA', i + 1);
+        if (end < 0) end = Math.min(raw.length, i + 1500);
+        return raw.slice(i, end);
+      }
+    }
+    if (r.sourceName) {
+      const exact = blocks.find(b => fold(b.name) === fold(r.sourceName));
+      if (exact) return exact.text;
+    }
+    const anchor = knownAnchorForAbbr(r.abbr);
+    if (anchor) {
+      const sec = section(text, anchor);
+      if (sec) return sec;
+    }
+    const keyword = sourceKeywordForResult(r);
+    const candidates = blocks.filter(b => {
+      const cat = categoryForBlock(b);
+      if (context === 'gas' && cat !== 'gas') return false;
+      if (context === 'csf' && cat !== 'csf') return false;
+      if (context === 'pleural' && cat !== 'pleural') return false;
+      if (context === 'serology' && cat !== 'serology') return false;
+      if (context === 'culture' && cat !== 'culture') return false;
+      if (context === 'urine' && cat !== 'urine') return false;
+      if (context === 'blood' && !['blood','serology'].includes(cat)) return false;
+      return fold(b.text).includes(keyword) || fold(b.name).includes(keyword);
+    });
+    if (candidates.length) return candidates[0].text;
+    return '';
+  }
+
+
+  function auditSafeBlock(source) {
+    return normalizeText(source || '')
+      .split('\n')
+      .map(line => line.replace(/Resultados Anteriores:.*$/i, '').trimEnd())
+      .filter(line => !/Liberado eletronicamente:|Respons[aá]veis? pelo Setor:|Respons[aá]vel T[eé]cnica:|Inscri[cç][aã]o do Laborat[oó]rio|Rua Napole[aã]o|DTI\/DSI|Hash:|^Emiss[aã]o:|A correta interpreta[cç][aã]o dos exames/i.test(line))
+      .join('\n')
+      .replace(/\n{3,}/g,'\n\n')
+      .trim();
+  }
+
+  function structuredContextAssessment(source, r, context) {
+    const b = auditSafeBlock(source);
+    const v = firstNumericFromDisplay(r.value);
+    if (v === null) return null;
+    if (context === 'blood' && r.abbr === 'PCR') return pcrReference(b,v) || {state:'unknown',candidates:0};
+    if (context === 'csf' && r.abbr === 'Prot') {
+      const vals = [...b.matchAll(/(?:Ventricular|Cisternal|Lombar):\s*([0-9]+(?:[.,][0-9]+)?)\s*a\s*([0-9]+(?:[.,][0-9]+)?)/gi)]
+        .map(m => [num(m[1]), num(m[2])]).filter(x => x.every(Number.isFinite));
+      if (vals.length >= 2) {
+        const j = vals.map(([lo,hi]) => v >= Math.min(lo,hi) && v <= Math.max(lo,hi));
+        return { state:j.every(Boolean)?'normal':j.every(x=>!x)?'abnormal':'ambiguous', candidates:j.length };
+      }
+    }
+    if (context === 'csf' && r.abbr === 'Glic') {
+      const vals = [...b.matchAll(/(?:Crian[cç]as|Adultos):\s*([0-9]+(?:[.,][0-9]+)?)\s*-\s*([0-9]+(?:[.,][0-9]+)?)/gi)]
+        .map(m => [num(m[1]), num(m[2])]).filter(x => x.every(Number.isFinite));
+      if (vals.length >= 2) {
+        const j = vals.map(([lo,hi]) => v >= Math.min(lo,hi) && v <= Math.max(lo,hi));
+        return { state:j.every(Boolean)?'normal':j.every(x=>!x)?'abnormal':'ambiguous', candidates:j.length };
+      }
+    }
+    if (r.abbr === 'Anti-HBs') {
+      const m = fold(b).match(/NAO REAGENTE\s*:?\s*(?:INFERIOR\s+A|MENOR\s+QUE|<)\s*([0-9]+(?:[.,][0-9]+)?)/);
+      if (m) {
+        const cutoff = num(m[1]), d = String(r.value).trim();
+        if (d.startsWith('>')) return {state:v >= cutoff ? 'abnormal':'ambiguous',candidates:1};
+        if (d.startsWith('<')) return {state:v <= cutoff ? 'normal':'ambiguous',candidates:1};
+        return {state:v >= cutoff ? 'abnormal':'normal',candidates:1};
+      }
+    }
+    if (r.abbr === 'LDL') return { state:v > 50 ? 'abnormal' : 'normal', candidates:1, fixedRule:'LDL > 50' };
+    if (r.abbr === 'HDL') return { state:v < 40 ? 'abnormal' : 'normal', candidates:1, fixedRule:'HDL < 40' };
+    if (r.abbr === 'TGO') {
+      const vals = [...b.matchAll(/(?:Feminino|Masculino):\s*At[eé]\s*([0-9]+(?:[.,][0-9]+)?)/gi)].map(m=>num(m[1])).filter(Number.isFinite);
+      if (vals.length >= 2) {
+        const j = vals.map(x => v <= x);
+        return { state:j.every(Boolean)?'normal':j.every(x=>!x)?'abnormal':'ambiguous', candidates:j.length };
+      }
+    }
+    if (r.abbr === 'Trig') {
+      const vals = [...b.matchAll(/(?:Com jejum|Sem jejum):\s*inferior\s*a\s*([0-9]+(?:[.,][0-9]+)?)/gi)].map(m=>num(m[1])).filter(Number.isFinite);
+      if (vals.length >= 2) {
+        const j = vals.map(x => v < x);
+        return { state:j.every(Boolean)?'normal':j.every(x=>!x)?'abnormal':'ambiguous', candidates:j.length };
+      }
+    }
+    if (r.abbr === 'Vit D') {
+      if (v < 30 || v > 60) return { state:'abnormal', candidates:1, fixedRule:'Vit D < 30 ou > 60 ng/mL' };
+      return { state:'normal', candidates:1, fixedRule:'Vit D < 30 ou > 60 ng/mL' };
+    }
+    return null;
+  }
+
+  function traceSnippet(source, r) {
+    const safe = auditSafeBlock(source || '');
+    if (!safe) return '';
+    const f = fold(safe);
+    const keyword = sourceKeywordForResult(r);
+    let idx = keyword ? f.indexOf(keyword) : -1;
+    if (idx < 0) {
+      const numeric = String(r.value || '').match(/-?[0-9]+(?:[.,][0-9]+)?/);
+      if (numeric) {
+        const a = fold(numeric[0]);
+        idx = f.indexOf(a);
+      }
+    }
+    if (idx < 0) idx = 0;
+    const start = Math.max(0, idx - 260);
+    const end = Math.min(safe.length, idx + 520);
+    return safe.slice(start, end).trim();
+  }
+
+  function textualSecondCheck(source, r) {
+    const safe = auditSafeBlock(source || '');
+    if (!safe) return { ok:false, reason:'Trecho-fonte não localizado.' };
+    if (r.abbr === 'Anti-HBs' && /^[<>]/.test(r.value)) {
+      const parsed = antiHbsBound(safe);
+      return parsed && parsed.display === r.value ? {ok:true,reason:''} : {ok:false,reason:'Limite quantitativo de Anti-HBs não confirmado no resultado.'};
+    }
+
+    if (r.abbr === 'TTPA') {
+      const fv = fold(safe);
+      const nums = String(r.value || '').match(/-?[0-9]+(?:[.,][0-9]+)?/g) || [];
+      const hasAssay = /TTPA|TROMBOPLASTINA PARCIAL ATIVAD/.test(fv);
+      const hasRelation = /RELACAO\s+P\s*\/\s*N/.test(fv);
+      const allValues = nums.length >= 2 && nums.slice(0,2).every(v => fv.includes(fold(v)));
+      if (hasAssay && hasRelation && allValues) return {ok:true,reason:''};
+      return { ok:false, reason:'A segunda checagem não confirmou simultaneamente o tempo do TTPA e a relação paciente/normal no trecho-fonte.' };
+    }
+    const lines = safe.split('\n').map(x => x.trim()).filter(Boolean);
+    const keyword = sourceKeywordForResult(r);
+    if (r.hemogramDifferential) {
+      const m = String(r.value).match(/^([\d.,]+) \(([\d.,]+)%\)$/);
+      if (m) {
+        const vals = [...safe.matchAll(/[\d.]+(?:,\d+)?/g)].map(x=>num(x[0]));
+        return vals.includes(num(m[1])) && vals.includes(num(m[2])) ? {ok:true,reason:''} : {ok:false,reason:'Contagens diferencial absoluta e percentual não confirmadas.'};
+      }
+    }
+    const targetNumMatch = String(r.value || '').match(/-?[0-9]+(?:[.,][0-9]+)?/);
+    const targetNum = targetNumMatch ? num(targetNumMatch[0]) : null;
+    const targetQual = targetNum === null ? fold(String(r.value || '').replace(/\s+/g,' ').trim()) : '';
+
+    if (r.abbr === 'PCR') {
+      const actual=pcrValue(safe);
+      return actual!==null && num(actual)===targetNum ? {ok:true,reason:''} : {ok:false,reason:'Resultado de PCR não confirmado junto ao marcador RESULTADO.'};
+    }
+    if (r.abbr === 'Vit D') {
+      const actual = vitaminDValue(safe);
+      return actual !== null && actual === targetNum ? {ok:true,reason:''} : {ok:false,reason:'Resultado de vitamina D não confirmado no trecho-fonte.'};
+    }
+    if (r.abbr === 'Reticulócitos') {
+      const {abs,rel}=reticFields(safe);
+      const expected=String(r.value).match(/^([0-9]+) \(([0-9.,]+)%\)$/);
+      return abs && rel && expected && abs.value===num(expected[1]) && rel.value===num(expected[2]) ? {ok:true,reason:''} : {ok:false,reason:'Contagens absoluta e relativa não confirmadas conjuntamente.'};
+    }
+    if (r.rawSpecific && ['FA','Ferro','PCR','IST','TIBC','AcFol','ACTH','Cortisol'].includes(r.abbr)) {
+      const value = specificResultValue(safe, r.abbr);
+      if (value !== null && num(value) === targetNum) return {ok:true,reason:''};
+      return {ok:false,reason:'Resultado numérico não confirmado junto ao marcador RESULTADO.'};
+    }
+    if (r.abbr === 'VDRL') {
+      const fv = fold(String(r.value || ''));
+      const expectsNegative = /NAO REAGENTE|NEGATIV/.test(fv);
+      const expectsPositive = /(^|\s)REAGENTE(\s|$)|POSITIV/.test(fv) && !expectsNegative;
+      const resultLine = lines.find(line => /RESULTADO/i.test(line));
+      const resultAfter = resultLine ? resultLine.slice((resultLine.toUpperCase().indexOf('RESULTADO')) + 'RESULTADO'.length) : '';
+      const qr = qualitativeFromText(resultAfter || resultLine || '');
+      const fr = fold(qr || '');
+      const resultMatches = expectsNegative ? /NAO REAGENTE|NEGATIV/.test(fr) : expectsPositive ? (/REAGENTE|POSITIV/.test(fr) && !/NAO REAGENTE/.test(fr)) : false;
+      const titre = String(r.value || '').match(/1\s*[:/]\s*\d+/);
+      const titreMatches = !titre || fold(safe).includes(fold(titre[0].replace(/\s+/g,''))) || fold(safe).includes(fold(titre[0]));
+      if (resultMatches && titreMatches && fold(safe).includes('VDRL')) return {ok:true,reason:''};
+      return { ok:false, reason:'A segunda checagem não confirmou conjuntamente o resultado do VDRL e sua titulação no trecho-fonte.' };
+    }
+
+    const indices = [];
+    for (let i=0;i<lines.length;i++) {
+      if (!keyword || fold(lines[i]).includes(keyword) || (r.sourceName && fold(lines[i]).includes(fold(r.sourceName)))) indices.push(i);
+    }
+    if (!indices.length) return { ok:false, reason:'A segunda checagem não reencontrou o nome do analito no trecho-fonte.' };
+
+    for (const i of indices) {
+      const currentNums = [...lines[i].matchAll(/-?[0-9]+(?:[.,][0-9]+)?/g)].map(m=>num(m[0])).filter(Number.isFinite);
+      if (targetNum !== null && currentNums.length && currentNums.some(x => Math.abs(x-targetNum)<1e-9)) return {ok:true,reason:''};
+      if (targetNum === null && targetQual && fold(lines[i]).includes(targetQual)) return {ok:true,reason:''};
+
+      // Label-only lines and assay titles: search a small adjacent window. Titles may themselves contain digits (HbA1c, Vitamina D-25, Interleucina 6), which must not be mistaken for results.
+      const isAssayTitle = !!(r.sourceName && fold(lines[i]).includes(fold(r.sourceName))) || i === 0;
+      if (!currentNums.length || isAssayTitle) {
+        const lo=Math.max(0,i-3), hi=Math.min(lines.length-1,i+8);
+        for (let j=lo;j<=hi;j++) {
+          if (targetNum !== null) {
+            const nums=[...lines[j].matchAll(/-?[0-9]+(?:[.,][0-9]+)?/g)].map(m=>num(m[0])).filter(Number.isFinite);
+            if (nums.some(x=>Math.abs(x-targetNum)<1e-9)) return {ok:true,reason:''};
+          } else if (targetQual && fold(lines[j]).includes(targetQual)) return {ok:true,reason:''};
+        }
+      }
+    }
+    return { ok:false, reason:'A segunda checagem não confirmou o valor junto ao analito correspondente.' };
+  }
+
+  function referenceAssessment(source, r) {
+    const b = auditSafeBlock(source || '');
+    if (!b) return { state:'unknown', candidates:0 };
+    const fb = fold(b);
+    if (/NAO APLICAVEL/.test(fb)) return { state:'unavailable', candidates:0 };
+
+    const v = firstNumericFromDisplay(r.value);
+    if (v !== null && r.abbr === 'LDL') return { state:v > 50 ? 'abnormal' : 'normal', candidates:1, fixedRule:'LDL > 50' };
+    if (v !== null && r.abbr === 'Vit D') return {state:v < 30 || v > 60 ? 'abnormal':'normal', candidates:1, fixedRule:'Vit D < 30 ou > 60 ng/mL'};
+    if (v !== null && r.abbr === 'HDL') return { state:v < 40 ? 'abnormal' : 'normal', candidates:1, fixedRule:'HDL < 40' };
+    if (v === null || r.abbr === 'VDRL') {
+      const d = fold(r.value || '');
+      if (r.syphilisSpecific || r.abbr === 'Treponêmico' || r.abbr === 'VDRL') {
+        const markerIdx = fb.indexOf('RESULTADO');
+        const beforeResult = markerIdx >= 0 ? b.slice(0, markerIdx) : b;
+        const refQ = qualitativeFromText(beforeResult);
+        const rf = fold(refQ || '');
+        const negResult0 = /NAO REAGENTE|NEGATIV/.test(d);
+        const posResult0 = /(^|\s)REAGENTE(\s|$)|POSITIV/.test(d) && !negResult0;
+        const negRef0 = /NAO REAGENTE|NEGATIV/.test(rf);
+        const posRef0 = /(^|\s)REAGENTE(\s|$)|POSITIV/.test(rf) && !negRef0;
+        if ((negResult0 || posResult0) && (negRef0 || posRef0)) {
+          return { state: (posResult0 && negRef0) || (negResult0 && posRef0) ? 'abnormal' : 'normal', candidates:1 };
+        }
+      }
+      const negResult = /NAO REAGENTE|NAO DETECTADO|NEGATIV|AUSENTE|INDETECTAVEL/.test(d);
+      const posResult = /(^|\s)(REAGENTE|DETECTADO|POSITIV\w*|PRESENTE)(\s|$)/.test(d) && !negResult;
+      const negRef = /(VALOR DE REFERENCIA[\s\S]{0,220}?|^|\n)(NAO REAGENTE|NAO DETECTADO|NEGATIV\w*|AUSENTE|INDETECTAVEL)/.test(fb);
+      const posRef = /(VALOR DE REFERENCIA[\s\S]{0,220}?|^|\n)(REAGENTE|DETECTADO|POSITIV\w*|PRESENTE)/.test(fb) && !negRef;
+      if ((negResult || posResult) && (negRef || posRef)) {
+        return { state: (posResult && negRef) || (negResult && posRef) ? 'abnormal' : 'normal', candidates:1 };
+      }
+      return { state:'unknown', candidates:0 };
+    }
+
+    const judgments = [];
+    for (const m of b.matchAll(/(-?[0-9]+(?:[.,][0-9]+)?)\s*(?:a|-)\s*(-?[0-9]+(?:[.,][0-9]+)?)/gi)) {
+      const lo = num(m[1]), hi = num(m[2]);
+      if (Number.isFinite(lo) && Number.isFinite(hi)) judgments.push(v >= Math.min(lo,hi) && v <= Math.max(lo,hi));
+    }
+    for (const m of b.matchAll(/(inferior\s*a|menor\s*(?:que|do que)?|at[eé]|<)\s*(-?[0-9]+(?:[.,][0-9]+)?)/gi)) {
+      const lim = num(m[2]);
+      if (Number.isFinite(lim)) judgments.push(/^inferior|^menor|^</i.test(m[1]) ? v < lim : v <= lim);
+    }
+    for (const m of b.matchAll(/(superior\s*a|maior\s*(?:que|do que)?|acima\s*de|>)\s*(-?[0-9]+(?:[.,][0-9]+)?)/gi)) {
+      const lim = num(m[2]);
+      if (Number.isFinite(lim)) judgments.push(v > lim);
+    }
+    if (!judgments.length) return { state:'unknown', candidates:0 };
+    const allNormal = judgments.every(Boolean);
+    const allAbnormal = judgments.every(x => !x);
+    if (allNormal) return { state:'normal', candidates:judgments.length };
+    if (allAbnormal) return { state:'abnormal', candidates:judgments.length };
+    return { state:'ambiguous', candidates:judgments.length };
+  }
+
+  function assessUrineStrict(text, u1) {
+    const sec = section(text, 'URINA TIPO I');
+    if (!sec || !u1 || !u1.parsed) return { canDeclareNormal:false, unresolved:['Urina tipo I não pôde ser analisada integralmente.'] };
+    const tests = [
+      ['pH', /\bpH\b/i, /(?:^|\n)\s*[0-9]+(?:[.,][0-9]+)?\s+[0-9]+(?:[.,][0-9]+)?\s*a\s*[0-9]+(?:[.,][0-9]+)?\s*pH/i],
+      ['Densidade', /DENSIDADE/i, /(?:^|\n)\s*[0-9]+\s+[0-9]+\s*a\s*[0-9]+\s*DENSIDADE/i],
+      ['Glicose', /GLICOSE/i, /Ausente\s*GLICOSE\s*g\/L\s*[^\n]+/i],
+      ['Proteínas', /PROTE[IÍ]NAS/i, /Inferior\s*a\s*[0-9]+(?:[.,][0-9]+)?\s*g\/L\s*PROTE[IÍ]NAS/i],
+      ['Bilirrubinas', /BILIRRUBINAS/i, /Ausentes?\s*BILIRRUBINAS/i],
+      ['Corpos cetônicos', /CORPOS CET[ÔO]NICOS/i, /Ausentes?\s*CORPOS CET[ÔO]NICOS/i],
+      ['Urobilinogênio', /UROBILINOG[EÊ]NIO/i, /Inferior\s*a\s*[0-9]+(?:[.,][0-9]+)?\s*mg\/dL\s*UROBILINOG[EÊ]NIO/i],
+      ['Hemoglobina', /HEMOGLOBINA/i, /Ausente\s*HEMOGLOBINA/i],
+      ['Nitrito', /NITRITO/i, /Negativo\s*NITRITO/i],
+      ['Leucócitos', /LEUC[ÓO]CITOS/i, /At[eé]\s*[0-9.]+\/mL\s*LEUC[ÓO]CITOS/i],
+      ['Eritrócitos', /ERITR[ÓO]CITOS/i, /At[eé]\s*[0-9.]+\/mL\s*ERITR[ÓO]CITOS/i],
+      ['Muco', /\bMUCO\b/i, /Ausente\s*MUCO/i]
+    ];
+    const unresolved = [];
+    for (const [label, present, parsable] of tests) {
+      if (present.test(sec) && !parsable.test(sec)) unresolved.push(`${label}: estrutura não reconciliada.`);
+    }
+    if (/DISMORFISMO ERITROCIT[AÁ]RIO/i.test(sec)) {
+      const dm = sec.match(/Negativo\s*DISMORFISMO ERITROCIT[AÁ]RIO\s+([^\n]+)/i);
+      if (dm) {
+        const current = dm[1].trim().split(/Resultados Anteriores/i)[0].trim();
+        // "Não realizado" is neutral: it neither creates a pending item nor permits a false abnormal result.
+        // A genuinely non-negative performed result is surfaced by extractUrine as an abnormal item.
+        if (!/N[aã]o realizado/i.test(current) && !/Negativo/i.test(current)) {
+          const alreadyShown = (u1.abnormalItems || []).some(x => /Dismorfismo/i.test(x.label));
+          if (!alreadyShown) unresolved.push('Dismorfismo eritrocitário: resultado alterado não foi reconciliado.');
+        }
+      }
+    }
+    return { canDeclareNormal: u1.abnormalItems.length === 0 && unresolved.length === 0, unresolved };
+  }
+
+  function resultContexts(report) {
+    const out = [];
+    (report.blood || []).forEach(r => out.push({ r, context:'blood' }));
+    (report.gas || []).forEach(g => (g.results || []).forEach(r => out.push({ r, context:'gas', group:g.label })));
+    (report.urine?.assays || []).forEach(r => out.push({ r, context:'urine' }));
+    (report.csf || []).forEach(r => out.push({ r, context:'csf' }));
+    (report.pleural || []).forEach(r => out.push({ r, context:'pleural' }));
+    (report.serology || []).forEach(r => out.push({ r, context:'serology' }));
+    (report.cultures || []).forEach(r => out.push({ r, context:'culture' }));
+    return out;
+  }
+
+  function auditReport(report, text, blocks, coagExpected = {inr:false, ttpa:false}) {
+    const reviews = [];
+    const contexts = resultContexts(report);
+    let confirmed = 0;
+    let referenceClassified = 0;
+
+    for (const item of contexts) {
+      const r = item.r;
+      const source = bestBlockForResult(text, blocks, r, item.context);
+      r.sourceSnippet = traceSnippet(source, r);
+      r.auditMethod = r.generic ? 'parser genérico + auditor textual' : 'extrator estruturado + auditor textual';
+      if (r.fixedReferenceRule) r.auditMethod += ' + regra operacional fixa';
+      const check = textualSecondCheck(source, r);
+      r.secondCheck = check.ok;
+      r.reviewReasons = r.reviewReasons || [];
+      if (!check.ok) r.reviewReasons.push(check.reason);
+
+      let ref = null;
+      const structuredContext = structuredContextAssessment(source, r, item.context);
+      if (structuredContext) ref = structuredContext;
+      else if (r.generic || r.syphilisSpecific) ref = referenceAssessment(source, r);
+      else if (r.referenceUnavailable) ref = { state:'unavailable', candidates:0 };
+      else if (r.sourceName === 'CARACTERÍSTICAS DA PUNÇÃO') ref = { state:'unknown', candidates:0 };
+      else ref = { state:r.abnormal ? 'abnormal' : 'normal', candidates:1 };
+      r.referenceState = ref.state;
+      if (ref.fixedRule && !r.fixedReferenceRule) r.fixedReferenceRule = ref.fixedRule;
+      if (ref.state === 'ambiguous') {
+        r.abnormal = false;
+        r.reviewReasons.push('Há referências múltiplas que classificam este valor de formas diferentes; nenhuma foi escolhida automaticamente.');
+      } else if (ref.state === 'abnormal') {
+        r.abnormal = true;
+        referenceClassified++;
+      } else if (ref.state === 'normal') {
+        r.abnormal = false;
+        referenceClassified++;
+      }
+      r.needsReview = r.reviewReasons.length > 0;
+      if (r.secondCheck && !r.needsReview) confirmed++;
+      if (r.needsReview) reviews.push({ label: tokenText(r), reasons:[...r.reviewReasons], trace:r.sourceSnippet });
+    }
+
+    // Auditar também os itens individuais alterados da Urina tipo I.
+    let u1FieldCount = 0;
+    let u1Confirmed = 0;
+    if (report.urine?.u1?.parsed && report.urine.u1.abnormalItems?.length) {
+      const u1Source = section(text, 'URINA TIPO I');
+      for (const item of report.urine.u1.abnormalItems) {
+        u1FieldCount++;
+        const pseudo = { abbr:item.label, value:item.value };
+        item.sourceSnippet = traceSnippet(u1Source, pseudo);
+        const check = textualSecondCheck(u1Source, pseudo);
+        item.secondCheck = check.ok;
+        item.referenceState = 'abnormal';
+        item.needsReview = !check.ok;
+        item.auditMethod = 'extrator estruturado de U1 + auditor textual';
+        if (check.ok) u1Confirmed++;
+        else reviews.push({ label:`U1 — ${item.label} ${item.value}${item.unit ? ` ${item.unit}` : ''}`, reasons:[check.reason], trace:item.sourceSnippet });
+      }
+    }
+
+    // Cobertura por bloco: nenhum bloco de resultado deve desaparecer silenciosamente.
+    // TP/INR e TTPA são auditados como blocos virtuais porque o layout do HSP pode colocar
+    // "VALOR DE REFERÊNCIA" no meio do título e não é seguro submetê-los ao parser genérico.
+    const coagBlockCount = (coagExpected.inr ? 1 : 0) + (coagExpected.ttpa ? 1 : 0);
+    let accountedBlocks = 0;
+    const unaccounted = [];
+    for (const block of blocks) {
+      const bn = fold(block.name);
+      let ok = false;
+      if (/HEMOGRAMA\s+(?:COMPLETO|PARCIAL)/.test(bn)) ok = ['Hb','Ht','VCM','HCM','RDW','Leuco','Plaq'].some(a => report.blood.some(r => r.abbr === a));
+      else if (/COLESTEROL TOTAL E FRACOES/.test(bn)) ok = ['CT','HDL','LDL','Trig'].some(a => report.blood.some(r => r.abbr === a));
+      else if (/PROTEINAS TOTAIS E FRACOES/.test(bn)) ok = ['Prot','Albumina','Globulina'].every(a => report.blood.some(r => r.abbr === a && fold(r.sourceName || '') === bn));
+      else if (/BILIRRUBINAS TOTAIS E FRACOES/.test(bn)) ok = ['BT','BD','BI'].every(a => report.blood.some(r => r.abbr === a && fold(r.sourceName || '') === bn));
+      else if (/URINA TIPO I/.test(bn)) ok = !!report.urine?.u1?.parsed;
+      else {
+        const alias = aliasForName(block.name);
+        ok = contexts.some(({r}) => fold(r.sourceName || '') === bn || fold(r.abbr) === fold(alias) || ((fold(r.abbr).includes('VDRL') || fold(r.abbr).startsWith('VDRL')) && /VDRL/.test(bn)));
+        if (!ok && categoryForBlock(block) === 'csf') ok = (report.csf || []).some(r => fold(block.text).includes(sourceKeywordForResult(r)));
+        if (!ok && categoryForBlock(block) === 'pleural') ok = (report.pleural || []).some(r => fold(block.text).includes(sourceKeywordForResult(r)));
+      }
+      if (ok) {
+        accountedBlocks++;
+        if (/SIFILIS/.test(bn)) {
+          const sub = syphilisSubsections(block.text);
+          for (const [key,label] of [['vdrl','VDRL'],['treponemal','Treponêmico']]) {
+            if (sub[key] && !contexts.some(({r}) => r.abbr === label && fold(r.sourceName || '') === bn)) reviews.push({label, reasons:['Teste descrito sem resultado explícito no laudo.'], trace:sub[key]});
+          }
+        }
+        const cat = categoryForBlock(block);
+        const knownPanel = /^RETICULOCITOS$|SIFILIS|HEMOGRAMA\s+(?:COMPLETO|PARCIAL)|COLESTEROL TOTAL E FRACOES|PROTEINAS TOTAIS E FRACOES|BILIRRUBINAS TOTAIS E FRACOES|URINA TIPO I|RELACAO.*ALBUMINA.*CREATININA|PAINEL.*VIRAL/.test(bn) || ['csf','pleural','culture'].includes(cat);
+        const verifiedPCR = aliasForName(block.name)==='PCR' && contexts.some(({r})=>r.abbr==='PCR' && r.secondCheck && !r.needsReview && pcrValue(block.text)!==null && num(pcrValue(block.text))===firstNumericFromDisplay(r.value));
+        const verifiedSpecific = ['FA','PCR','Ferro','IST','ACTH','Cortisol'].includes(aliasForName(block.name)) && contexts.some(({r}) => r.abbr === aliasForName(block.name) && r.rawSpecific && r.secondCheck && !r.needsReview && num(specificResultValue(cleanBlock(block.text),r.abbr)) === firstNumericFromDisplay(r.value));
+        const verifiedVitD = aliasForName(block.name) === 'Vit D' && contexts.some(({r}) => r.abbr === 'Vit D' && r.secondCheck && !r.needsReview && vitaminDValue(block.text) !== null && vitaminDValue(block.text) === num(r.value));
+        if (!knownPanel && !verifiedVitD && !verifiedSpecific && !verifiedPCR) {
+          const clean = auditSafeBlock(block.text);
+          const resultLabels = (clean.match(/RESULTADO/gi) || []).length;
+          const numericRows = clean.split('\n').filter(line => /^\s*-?[0-9]+(?:[.,][0-9]+)?\s+/.test(line) && /(mg\/dL|g\/dL|U\/L|mUI\/mL|ng\/mL|pg\/mL|mmol\/L|%|c[eé]lulas?\/|\/mm)/i.test(line)).length;
+          const represented = contexts.filter(({r}) => fold(r.sourceName || '') === bn || fold(r.abbr) === fold(aliasForName(block.name))).length;
+          if ((resultLabels > 1 || numericRows > 1) && represented <= 1) {
+            reviews.push({ label:`Possível painel multiparamétrico: ${block.name}`, reasons:['O bloco contém sinais de mais de um resultado, mas apenas um campo foi reconciliado. Conferir se algum analito ficou de fora.'], trace:traceSnippet(block.text,{abbr:block.name,value:''}) });
+          }
+        }
+      } else unaccounted.push(block.name);
+    }
+    for (const name of unaccounted) reviews.push({ label:`Bloco não compilado: ${name}`, reasons:['O laudo contém um bloco de resultado que não foi reconciliado com nenhum campo do compilado.'], trace:'' });
+
+    const hasINR = (report.blood || []).some(r => r.abbr === 'INR');
+    const hasTTPA = (report.blood || []).some(r => r.abbr === 'TTPA');
+    if (coagExpected.inr) {
+      if (hasINR) accountedBlocks++;
+      else reviews.push({ label:'Bloco não compilado: Tempo de Protrombina / INR', reasons:['O laudo contém TP/RNI, mas o INR não foi reconciliado com o compilado.'], trace:'' });
+    }
+    if (coagExpected.ttpa) {
+      if (hasTTPA) accountedBlocks++;
+      else reviews.push({ label:'Bloco não compilado: TTPA', reasons:['O laudo contém TTPA/relação P/N, mas o tempo e a relação paciente/normal não foram reconciliados com o compilado.'], trace:'' });
+    }
+
+    if (report.urine?.u1?.parsed) {
+      const strict = assessUrineStrict(text, report.urine.u1);
+      report.urine.u1.canDeclareNormal = strict.canDeclareNormal;
+      report.urine.u1.unresolved = strict.unresolved;
+      strict.unresolved.forEach(reason => reviews.push({ label:'U1', reasons:[reason], trace:traceSnippet(section(text,'URINA TIPO I'), {abbr:'U1',value:''}) }));
+    }
+
+    const outputText = plainText(report, true);
+    const piiClear = !containsForbiddenIdentifier(outputText);
+    if (!piiClear) reviews.push({ label:'Privacidade', reasons:['Foi detectado um padrão potencialmente identificável no texto final. A cópia foi bloqueada.'], trace:'' });
+
+    // Deduplicar pendências idênticas.
+    const dedup = [];
+    const seen = new Set();
+    for (const x of reviews) {
+      const key = fold(x.label + '|' + x.reasons.join('|'));
+      if (!seen.has(key)) { seen.add(key); dedup.push(x); }
+    }
+    report.qa = {
+      fieldCount: contexts.length + u1FieldCount,
+      confirmedCount: confirmed + u1Confirmed,
+      reviewCount: dedup.length,
+      referenceClassified,
+      piiClear,
+      blockCount: blocks.length + coagBlockCount,
+      accountedBlocks,
+      reviews: dedup,
+      sanitized: true
+    };
+    return report;
+  }
+
+  function compileReport(rawText) {
+    const raw = normalizeText(rawText);
+    const coagExpected = coagulationExpected(raw);
+    const rawINR = extractINR(raw);
+    const rawTTPA = extractTTPA(raw);
+    const text = anonymizeText(raw);
+    if (!text.trim() && !rawINR && !rawTTPA) return { date: null, blood: [], gas: [], urine: { u1:null, assays:[] }, csf: [], pleural: [], serology: [], cultures: [] };
+
+    const found = {};
+    const assign = (r) => { if (r && r.abbr) found[r.abbr] = r; };
+    assign(rawINR || extractINR(text));
+    assign(rawTTPA || extractTTPA(text));
+    assign(extractFerritin(raw) || extractFerritin(text));
+    assign(extractTransferrin(raw) || extractTransferrin(text));
+    assign(extractTransferrinSaturation(raw) || extractTransferrinSaturation(text));
+    assign(extractUric(text));
+    assign(extractCalcium(text));
+    assign(extractIonizedCalcium(text));
+    Object.assign(found, extractLipids(text));
+    assign(extractCreatinine(text));
+    assign(extractCK(text));
+    assign(extractALP(text));
+    assign(extractGlucose(text));
+    assign(extractHbA1c(text));
+    assign(extractTSH(text));
+    assign(extractPTH(text));
+    assign(extractPotassium(text));
+    assign(extractAlbumin(text));
+    assign(extractT4L(text));
+    assign(extractTGO(text));
+    assign(extractTGP(text));
+    assign(extractUrea(text));
+    assign(extractB12(text));
+    assign(extractVitD(text));
+    for (const block of assayBlocks(text)) {
+      const abbr = aliasForName(block.name);
+      if (abbr === 'Reticulócitos') { assign(extractRetics(block)); continue; }
+      if (!['FA','Ferro','PCR','IST','Vit D','TIBC','AcFol','ACTH','Cortisol'].includes(abbr)) continue;
+      const sec = cleanBlock(block.text);
+      const value = abbr === 'Vit D' ? vitaminDValue(sec) : specificResultValue(sec, abbr);
+      const result = makeRawNumericAssay(abbr, block.name, sec, value === null ? null : String(value));
+      if (result) { if (['ACTH','Cortisol'].includes(abbr)) { result.value=pt(num(value),4); result.referenceUnavailable=true; } if (['Ferro','PCR','FA','IST'].includes(abbr)) result.value=pt(num(value),4)+(abbr==='IST'?'%':''); if (abbr === 'PCR') { const row=sec.split('\n').find(l=>/RESULTADO/i.test(l)&&/inferior\s*a/i.test(l)); const limit=row?.match(/inferior\s*a\s*([0-9.,]+)/i); if(limit) result.abnormal=num(value)>=num(limit[1]); } if (abbr === 'Vit D') {result.value=pt(num(value)); result.abnormal=num(value)<30||num(value)>60; result.fixedReferenceRule='Vit D < 30 ou > 60 ng/mL';} assign(result); }
     }
     Object.assign(found, extractHemogram(text));
     const standaloneTrig = extractTrigStandalone(text);
