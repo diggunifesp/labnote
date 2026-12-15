@@ -2409,7 +2409,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     const standaloneTrig = extractTrigStandalone(text);
     if (!found.Trig && standaloneTrig) assign(standaloneTrig);
 
-    const blood = BLOOD_ORDER.filter(k => found[k]).map(k => found[k]);
+    const blood = [...BLOOD_ORDER, ...Object.keys(found).filter(k=>!BLOOD_ORDER.includes(k))].filter(k => found[k]).map(k => found[k]);
     const urine = { u1: extractUrine(text), assays: [] };
     const micro = extractMicroalbumin(text);
     if (micro) pushUnique(urine.assays, micro);
@@ -2517,7 +2517,7 @@ kbd { margin-left: 8px; padding: 2px 6px; border-radius: 6px; background: rgba(2
     if (compiled.csf && compiled.csf.length) lines.push(`Líquor: ${compiled.csf.map(tokenText).join(' / ')}`);
     if (compiled.pleural && compiled.pleural.length) lines.push(`LiqPleural: ${compiled.pleural.map(tokenText).join(' / ')}`);
     if (compiled.serology.length) lines.push(`Sorologias: ${compiled.serology.map((r,i) => (i ? (r.abbr === 'Treponêmico' && compiled.serology[i-1].abbr === 'VDRL' ? '; ' : ' / ') : '') + tokenText(r)).join('')}`);
-    if (compiled.cultures && compiled.cultures.length) lines.push(`Culturas: ${compiled.cultures.map(tokenText).join(' / ')}`);
+    if (compiled.cultures && compiled.cultures.length) for (const r of compiled.cultures) lines.push([tokenText(r),...antibiogramLines(r)].join('\n'));
     return lines.join('\n\n');
   }
 
@@ -3171,7 +3171,7 @@ Coleta:07/12/2026 12:22`);
   }
 
   const api = {
-    compileReport, plainText, tokenText, selfTest,
+    compileReport, plainText, tokenText, selfTest, antibiogramLines,
     _internals: { num, pt, section, normalizeText, anonymizeText, containsForbiddenIdentifier, assayBlocks, parseGenericAssay, parseGasometry, parseCsfBlock, parsePleuralBlock, cultureResult, qualitativeAbnormal, categoryForName, categoryForBlock, aliasForName }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -3316,7 +3316,7 @@ Coleta:07/12/2026 12:22`);
 
     if (compiled.serology.length) groups.push(`<div class="result-group"><div class="group-label">Sorologias / painel viral</div><div class="subline"><strong>Sorologias:</strong> ${renderTokens(compiled.serology)}</div></div>`);
 
-    if (compiled.cultures && compiled.cultures.length) groups.push(`<div class="result-group"><div class="group-label">Culturas</div><div class="subline"><strong>Culturas:</strong> ${renderTokens(compiled.cultures)}</div></div>`);
+    if (compiled.cultures && compiled.cultures.length) groups.push(`<div class="result-group"><div class="group-label">Culturas</div><div class="subline"><strong>Culturas:</strong> ${compiled.cultures.map(r=>renderTokens([r])+ExamCompiler.antibiogramLines(r).map((line,i)=>`<div class="subline">${i===0?'<strong>Antibiograma</strong>':escapeHtml(line)}</div>`).join('')).join('<br>')}</div></div>`);
 
     output.innerHTML = groups.join('');
     renderQa(compiled);
